@@ -8,10 +8,13 @@ ConditionPathExists=/dev/tdx_guest
 Type=exec
 User=root
 Group=attestation-provider
+CapabilityBoundingSet=
+NoNewPrivileges=yes
 PrivateNetwork=yes
-# Keep the configfs mount under /sys available for TDX quote generation.
-PrivateMounts=no
 RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+# TDX quote generation needs to create reports in configfs.
+ReadWritePaths=/sys/kernel/config/tsm
 RuntimeDirectory=attestation-provider
 RuntimeDirectoryMode=2750
 RuntimeDirectoryPreserve=restart
