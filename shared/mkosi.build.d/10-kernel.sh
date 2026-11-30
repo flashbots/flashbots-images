@@ -53,6 +53,19 @@ for f in "${config_paths[@]}"; do echo "  $f"; done
 echo "Patches (${#patch_paths[@]}):"
 for f in "${patch_paths[@]}"; do echo "  $f"; done
 
+#
+# - dpkg-buildpackage does `SOURCE_DATE_EPOCH ||= <changelog date> || time`,
+#   so it takes 0 (mkosi's SourceDateEpoch, and the changelog date from
+#   KBUILD_BUILD_TIMESTAMP) as not set, and uses its own start time
+#
+# - dpkg-deb then puts that time on the .deb's ar members and clamps the
+#   file mtimes in it to that time, so the .deb is different on each build
+#
+# - the kernel itself doesn't use SOURCE_DATE_EPOCH (it was the same with
+#   each of these times)
+#
+source_date_epoch=1
+
 # Cache key from commit + config version + localversion + config/patch contents
 cache_hash=$(
     { echo "KERNEL_GIT_SHA=${KERNEL_GIT_SHA}"; \
@@ -60,6 +73,7 @@ cache_hash=$(
       echo "KERNEL_CONFIG_DEB_SHA256=${KERNEL_CONFIG_DEB_SHA256}"; \
       echo "LOCALVERSION=${LOCALVERSION}"; \
       echo "SNAPSHOT=${snapshot}"; \
+      echo "SOURCE_DATE_EPOCH=${source_date_epoch}"; \
       cat -- "${config_paths[@]}" "${patch_paths[@]}"; } \
     | sha256sum | cut -d' ' -f1 | cut -c1-12
 )
@@ -158,20 +172,8 @@ else
     export KBUILD_BUILD_USER="mkosi"
     export KBUILD_BUILD_HOST="mkosi-builder"
     export LOCALVERSION  # suffix appended to kernel version, e.g. -mkosi-cloud
+    export SOURCE_DATE_EPOCH="${source_date_epoch}"
 
-    #
-    # - dpkg-buildpackage does `SOURCE_DATE_EPOCH ||= <changelog date> || time`,
-    #   so it takes 0 (mkosi's SourceDateEpoch, and the changelog date from
-    #   KBUILD_BUILD_TIMESTAMP) as not set, and uses its own start time
-    #
-    # - dpkg-deb then puts that time on the .deb's ar members and clamps the
-    #   file mtimes in it to that time, so the .deb is different on each build
-    #
-    # - the kernel itself doesn't use SOURCE_DATE_EPOCH (it was the same with
-    #   each of these times)
-    #
-    export SOURCE_DATE_EPOCH=1
-    
     if [[ -z "${KERNEL_MODULES:-}" ]]; then
         export DEB_BUILD_PROFILES='pkg.linux-upstream.nokerneldbg pkg.linux-upstream.nokernelheaders'
     else
