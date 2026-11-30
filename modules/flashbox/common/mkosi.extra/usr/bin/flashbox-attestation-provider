@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Detect GCP by checking whether the SMBIOS product name or system vendor
-# starts with "Google Compute Engine".
+. /usr/lib/flashbox/platform.sh
+
 attestation_type=dcap-tdx
-for field in /sys/class/dmi/id/{product_name,sys_vendor}; do
-    if [[ -r "$field" && "$(< "$field")" == "Google Compute Engine"* ]]; then
-        attestation_type=gcp-tdx
-        break
-    fi
-done
+if is_gcp; then
+    attestation_type=gcp-tdx
+fi
 
 exec /usr/bin/attestation-provider-server server \
     --socket-path /run/attestation-provider/attestation.sock \

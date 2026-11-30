@@ -23,6 +23,7 @@ PROMETHEUS_TEMPLATE=/etc/prometheus/prometheus.yml.tmpl
 PROMETHEUS_PROXY_IP=10.88.0.100
 export PROMETHEUS_PROXY_IP
 
+. /usr/lib/flashbox/platform.sh
 . /usr/lib/flashbox/vault.sh
 
 # Always start clean — never leave a stale config from a previous boot.
@@ -35,7 +36,7 @@ echo "$FLASHBOX_VM" | grep -qE '^[a-z0-9-]+$' || FLASHBOX_VM=unknown
 export FLASHBOX_VM
 
 # Vault auth uses the GCE instance-identity JWT, so it only works on GCP.
-if ! grep -q Google /sys/class/dmi/id/sys_vendor 2>/dev/null; then
+if ! is_gcp; then
     echo "Not running on GCP, leaving Prometheus disabled"
     exit 0
 fi
