@@ -1,0 +1,24 @@
+[Unit]
+Description=Flashbox TDX Attestation Provider
+# Skip Azure because the provider does not support Azure TDX attestation.
+ConditionVirtualization=!microsoft
+ConditionPathExists=/dev/tdx_guest
+
+[Service]
+Type=exec
+User=root
+Group=attestation-provider
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+# TDX quote generation needs to create reports in configfs.
+ReadWritePaths=/sys/kernel/config/tsm
+RuntimeDirectory=attestation-provider
+RuntimeDirectoryMode=2750
+RuntimeDirectoryPreserve=restart
+UMask=0007
+ExecStart=/usr/bin/flashbox-attestation-provider
+Restart=on-failure
+RestartSec=5

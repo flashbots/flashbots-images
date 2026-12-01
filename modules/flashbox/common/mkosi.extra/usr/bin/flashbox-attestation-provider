@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+. /usr/lib/flashbox/platform.sh
+
+attestation_type=dcap-tdx
+if is_gcp; then
+    attestation_type=gcp-tdx
+fi
+
+exec /usr/bin/attestation-provider-server server \
+    --socket-path /run/attestation-provider/attestation.sock \
+    --server-attestation-type "$attestation_type"
