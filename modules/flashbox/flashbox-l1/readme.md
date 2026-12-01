@@ -180,7 +180,7 @@ There are two key components for searchers to verify: the privacy of their code 
 
 1. **Initial Key Input**
 
-The VM boots and runs `wait-for-key.service` which executes [`tdx-init waitForKey()`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L42). This listens on HTTP port 8080 for POST requests containing the searcher's ed25519 public key, which is inputted by Flashbots after machine deployment. It then stores the key in two locations:
+The VM boots and runs `wait-for-key.service` which executes [`tdx-init waitForKey()`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L42). This listens on HTTP port 8080 for POST requests containing the searcher's ed25519 public key. The searcher submits it after Flashbots deploys the machine and shares its IP address. It then stores the key in two locations:
   - [`/home/searcher/.ssh/authorized_keys`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L85) for Dropbear
   - [`/etc/searcher_key`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L103) for OpenSSH
 
@@ -248,7 +248,7 @@ Flashbots uses a custom [attested TLS protocol](https://github.com/flashbots/att
 
 For GCP deployments, if the clients measurement policy specifies `"attestation_type": "gcp-tdx"`, GCP provenance verification will be used in addition to DCAP quote and image measurement verification. The verifier checks the platform identifier (PPID) from the quote's PCK certificate against Google's confidential host registry. The `make measure-portable-gcp` command above specifies this in the policy to enable these checks.
 
-After deploying to GCP, and uploading SSH public key via a POST request:
+After Flashbots deploys the machine to GCP and the searcher uploads their SSH public key via a POST request:
 
 ```bash
 # download remote attestation tool
@@ -479,10 +479,10 @@ Disk Persistence
 ------------------------
 
 This universal, Mkosi-based version implements additional capabilities which allow searchers to persist data across restarts and version upgrades without sacrificing data privacy and integrity.
-When the image boots up, it will open an HTTP server at port 8080 and wait for the searcher's ed25519 public key to be submitted by the TDX Operator, Flashbots. For example, Flashbots will POST the key to the forwarded port like so:
+When the image boots up, it will open an HTTP server at port 8080 and wait for the searcher's ed25519 public key. The searcher POSTs the key to that port. The body is the base64 part of the public key only, without the `ssh-ed25519` prefix and the comment:
 
 ```
-ubuntu@ns5018742:~/Angela/bobgela/keys$ curl -X POST -d "AAAAC3NzaC1lZDI1NTE5AAAAIMPdKdQZip5rYQAhuKTbhI09HM9aFSU/erbUWXb4i4nR" http://localhost:8080
+curl -X POST -d "$(cut -d" " -f2 ~/.ssh/id_ed25519.pub)" http://<vm-ip>:8080
 ```
 
 This step is done only once, when the persistent disk has not yet been initialized.
