@@ -81,6 +81,15 @@ jit_sidecar_url = "{{rbuilder.jit_sidecar_url}}"
 {{#rbuilder.jit_updater_key}}
 jit_updater_key = "{{rbuilder.jit_updater_key}}"
 {{/rbuilder.jit_updater_key}}
+{{#rbuilder.router_url}}
+router_url = "{{rbuilder.router_url}}"
+{{/rbuilder.router_url}}
+{{#rbuilder.jit_max_in_flight_asks}}
+jit_max_in_flight_asks = {{rbuilder.jit_max_in_flight_asks}}
+{{/rbuilder.jit_max_in_flight_asks}}
+{{#rbuilder.jit_route_events}}
+jit_route_events = true
+{{/rbuilder.jit_route_events}}
 jsonrpc_server_ip = "127.0.0.1"
 jsonrpc_server_port = 8645
 orderflow_socket_path = "/run/rbuilder-operator/orderflow.sock"

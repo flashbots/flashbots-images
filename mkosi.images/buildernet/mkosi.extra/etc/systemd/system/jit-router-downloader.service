@@ -5,8 +5,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-Environment=JIT_ROUTER_SHA256SUM=ae425485208aa04fb7dcf3973afacc4e6e23c383496ffa5699d70786a972fcfb \
-            JIT_ROUTER_TAG=v0.12.2 \
+Environment=JIT_ROUTER_SHA256SUM=f92cee99fec4a61e21a5484f515cded004c307bed4ce391517697c9a8cf97fe9 \
+            JIT_ROUTER_TAG=v0.13.0 \
             JIT_ROUTER_REPO=jit-router \
             JIT_ROUTER_ARTIFACT=jit-router
 EnvironmentFile=%E/gh_token.env
