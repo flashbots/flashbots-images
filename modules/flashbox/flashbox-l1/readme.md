@@ -9,7 +9,7 @@ Using Intel TDX, Flashbots has built a way for searchers to trustlessly backrun 
 - [Machine Specs and Cost](#machine-specs-and-cost)
 - [Attestation Walkthrough](#attestation-walkthrough)
 - [Order Flow APIs](#order-flow-apis)
-  - [Flashbots Protect](#searching-on-flashbots-protect-transactions)
+  - [MEV-Share transaction stream](#searching-on-the-mev-share-transaction-stream)
   - [BuilderNet](#searching-on-buildernets-bottom-of-block)
 - [Disk Persistence](#disk-persistence)
 - [Searcher Commands and Services](#searcher-commands-and-services)
@@ -78,7 +78,7 @@ Firewall Rules
 | 27018 | Input                     | Searcher TCP Input Channel ([input-only-proxy](https://github.com/flashbots/input-only-proxy)) | Host | TCP | ENABLED | ENABLED |
 | 30303 | Input + Output            | Execution Client P2P            | Podman               | TCP + UDP | DISABLED        | ENABLED          |
 | 9000  | Input + Output            | Consensus Client P2P            | Podman               | TCP + UDP | ENABLED         | ENABLED          |
-| 443   | Output **IP WHITELISTED** | Flashbots Protect Tx Stream     | Podman               | TCP       | ENABLED         | DISABLED         |
+| 443   | Output **IP WHITELISTED** | MEV-Share Transaction Stream    | Podman               | TCP       | ENABLED         | DISABLED         |
 | 443   | Output **IP WHITELISTED** | BuilderNet State Diff Stream + Bundle RPC | BuilderNet RPC | TCP   | ENABLED         | DISABLED         |
 | 443   | Output **IP WHITELISTED** | Flashbots Bundle RPC            | Flashbots Bundle RPC | TCP       | ENABLED         | ENABLED          |
 | 53    | Output                    | DNS                             | DNS                  | TCP + UDP | DISABLED        | ENABLED          |
@@ -322,15 +322,15 @@ If attested-tls-proxy client is able to successfully make a connection to the pr
 Order Flow APIs
 ------------------------
 
-### Searching on Flashbots Protect Transactions
+### Searching on the MEV-Share Transaction Stream
 
-All Flashbots Protect transactions with [fast mode](https://docs.flashbots.net/flashbots-protect/settings-guide#fast) enabled will be shared with TEE searchers.
+The MEV-Share transaction stream shares pending transactions with TEE searchers when the sender allows it. Flashbots Protect transactions with [fast mode](https://docs.flashbots.net/flashbots-protect/settings-guide#fast) enabled allow it by default.
 
-Flashbots Protect transactions will be shared using the [`full` hint](https://docs.flashbots.net/flashbots-protect/settings-guide#hints), which shares all fields of individual pending transactions except for the signature (missing `v`, `r`, and `s` fields).
+These transactions are shared using the [`full` hint](https://docs.flashbots.net/flashbots-protect/settings-guide#hints), which shares all fields of individual pending transactions except for the signature (missing `v`, `r`, and `s` fields).
 
 The MEV-Share Order Flow Auction uses the [`mev_sendBundle` format](https://docs.flashbots.net/flashbots-auction/advanced/rpc-endpoint#mev_sendbundle) for bundle submission.
 
-For more information, please visit the [Flashbots Protect and MEV-Share Order Flow Auction documentation](https://docs.flashbots.net/flashbots-mev-share/introduction), which has instructions and libraries for subscribing to Flashbots Protect Transactions and submitting backrun bundles.
+For more information, please visit the [Flashbots Protect and MEV-Share Order Flow Auction documentation](https://docs.flashbots.net/flashbots-mev-share/introduction), which has instructions and libraries for subscribing to MEV-Share and submitting backrun bundles.
 
 To subscribe to transactions, connect to the server:
 ```
