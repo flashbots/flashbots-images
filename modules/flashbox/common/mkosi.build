@@ -72,5 +72,5 @@ printf '%s  %s\n' "$expected_sha256" "$attested_tls_deb" | sha256sum --check
 # Build input-only-proxy
 build_rust_package \
     "input-only-proxy" \
-    "v0.0.4" \
+    "b8276261044384071a548931c6042afacf65eed4" \
     "https://github.com/flashbots/input-only-proxy"

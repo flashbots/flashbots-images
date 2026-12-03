@@ -54,7 +54,7 @@ Together, they provide the “no-frontrunning” guarantee to order flow provide
 - The searcher’s proprietary EL node communicates with a Lighthouse CL node run on the host over a shared JWT secret file mount and the engine API on port 8551.
 - Searchers can push data (e.g. bot updates, configuration, state snapshots) into the container during production mode over two **inbound-only input channels**, without opening the SSH data plane:
     - **UDP 27017** is forwarded by podman straight into the container.
-    - **TCP 27018** is terminated on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy). The proxy requires a TLS 1.3 client certificate whose Ed25519 key matches the searcher's registered SSH public key, then forwards the decrypted stream to a Unix socket at `/persistent/input/input.sock` that the searcher's process inside the container listens on. Data is buffered without bound between the TLS reader and the socket writer, so the container's consumption speed cannot be observed by the sender. See [Input Channels](#input-channels) for the client workflow.
+    - **TCP 27018** is terminated on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy). The proxy uses post-quantum TLS 1.3 and requires both halves of the searcher's registered `ssh-mldsa44-ed25519` key (an ML-DSA-44 client certificate and an Ed25519 signature bound to the TLS session), then forwards the decrypted stream to a Unix socket at `/persistent/input/input.sock` that the searcher's process inside the container listens on. Data is buffered without bound between the TLS reader and the socket writer, so the container's consumption speed cannot be observed by the sender. See [Input Channels](#input-channels) for the client workflow.
     - Both channels are strictly one-way: iptables in the container's network namespace drops any packet the container tries to send from ports 27017 or 27018, so the channels cannot be used to leak order flow.
 
 To recap, searchers have two access points to the machine, both via SSH:
@@ -213,7 +213,7 @@ On the first startup, after the searcher's SSH key is received and stored, the s
 
 **<u>Input Channel Authentication</u>**
 
-The searcher's SSH public key is also the credential for the TCP input channel on port 27018. [`input-only-proxy`](https://github.com/flashbots/input-only-proxy) reads the key from `/etc/searcher_key` and accepts only TLS client certificates carrying that exact Ed25519 key, so auditing this component is part of confirming that nobody else can push data into the container. The image builds it from source at the version pinned in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build); the service definition is in [`input-only-proxy.service`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/input-only-proxy.service). See [Input Channels](#input-channels) for how the channel is used.
+The searcher's SSH public key is also the credential for the TCP input channel on port 27018. [`input-only-proxy`](https://github.com/flashbots/input-only-proxy) reads the key from `/etc/searcher_key` and accepts only clients that prove both halves of that exact key (ML-DSA-44 certificate and Ed25519 binding signature), so auditing this component is part of confirming that nobody else can push data into the container. The image builds it from source at the version pinned in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build); the service definition is in [`input-only-proxy.service`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/input-only-proxy.service). See [Input Channels](#input-channels) for how the channel is used.
 
 ### 2. audit and run the local measurement software
 
@@ -584,7 +584,7 @@ Podman forwards UDP port 27017 directly into the container. The image adds no au
 
 **<u>TCP 27018 (input-only-proxy)</u>**
 
-TCP port 27018 is served on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy), a small Rust daemon pinned to `v0.0.2` in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build). It runs with:
+TCP port 27018 is served on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy), a small Rust daemon pinned in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build). It runs with:
 
 ```bash
 input-only-proxy \
@@ -594,12 +594,11 @@ input-only-proxy \
   --cert-base-path /persistent/input-proxy
 ```
 
-> **Not yet updated for post-quantum keys.** input-only-proxy only accepts Ed25519 client certificates and reads the key from `/etc/searcher_key`, which now holds an `ssh-mldsa44-ed25519` key. Until input-only-proxy supports post-quantum authentication and key exchange, the TCP input channel does not work with this image.
-
 How it works:
 
-- **Authentication**: the connection is TLS 1.3 with mutual authentication. The client must present a certificate whose Ed25519 public key equals the searcher's registered SSH public key in `/etc/searcher_key`. Any other key gets a TLS `AccessDenied` alert. Since only one SSH key can ever be registered, only the searcher can use the channel.
-- **Server certificate**: self-signed, generated on first run and stored on the encrypted persistent disk as `/persistent/input-proxy.crt` and `.key`. Fetch it with the `input-cert` control-plane command and pin it in your client. The control-plane host key you fetched via the attested `/pubkey` endpoint is what makes that fetch trustworthy. The certificate is regenerated if the disk is re-initialized.
+- **Encryption**: TLS 1.3 with X25519MLKEM768 (hybrid post-quantum) key exchange only.
+- **Authentication**: hybrid, from the searcher's `ssh-mldsa44-ed25519` key in `/etc/searcher_key`. The client certificate must carry the key's ML-DSA-44 half (any other key gets a TLS `AccessDenied` alert). Right after the handshake, the client must send an Ed25519 signature, made with the key's Ed25519 half, over a TLS exporter value; nothing is forwarded until it verifies. Since only one SSH key can ever be registered, only the searcher can use the channel. The protocol is specified in the [input-only-proxy README](https://github.com/flashbots/input-only-proxy#authentication).
+- **Server certificate**: self-signed ML-DSA-65, generated on first run and stored on the encrypted persistent disk as `/persistent/input-proxy.crt` and `.key`. Fetch it with the `input-cert` control-plane command and pin it in your client. The control-plane host key you fetched via the attested `/pubkey` endpoint is what makes that fetch trustworthy. The certificate is regenerated if the disk is re-initialized.
 - **Unidirectional**: bytes flow only from the client to the container. The proxy never writes back to the TCP client, and the container's network namespace drops packets from source port 27018.
 - **Timing isolation**: decrypted data is queued in an unbounded buffer before being written to the Unix socket, so how fast (or whether) the container reads it has no effect on TCP timing observable from outside.
 - **Container side**: the host directory `/persistent/input` is mounted at `/persistent/input` in the container and owned by the container's root user. The searcher's process must create and listen on `/persistent/input/input.sock`; the proxy connects to it once per inbound TLS connection and fails the connection if the socket is absent.
@@ -611,15 +610,17 @@ Client workflow, using the tooling shipped in the [input-only-proxy repository](
 git clone https://github.com/flashbots/input-only-proxy.git
 cd input-only-proxy
 
-# 1. Derive a TLS client certificate from the same SSH key you registered (one time)
-./scripts/ssh_to_tls_cert.py ~/.ssh/id_ed25519 client-cert.pem
+# 1. Derive the client credentials from the same SSH key you registered (one time):
+#    an ML-DSA-44 certificate + key, and the Ed25519 key for the binding signature.
+#    Needs Python cryptography >= 48 (OpenSSL >= 3.5); bcrypt for passphrase-protected keys.
+./scripts/ssh_to_tls_cert.py ~/.ssh/id_mldsa44_ed25519 client-cert.pem client-ed25519.pem
 
 # 2. Fetch and pin the server certificate over the (attested) control plane
 ssh -i ~/.ssh/id_mldsa44_ed25519 searcher@<machine IP> input-cert > server.crt
 
 # 3. Connect, verifying the server certificate; the example client is an
 #    interactive prompt that sends each line you type into the container
-cargo run --example tls_client -- <machine IP>:27018 client-cert.pem server.crt
+cargo run --example tls_client -- <machine IP>:27018 client-cert.pem client-ed25519.pem server.crt
 ```
 
 The example client is for testing the channel end to end. For real transfers, use any TLS 1.3 client that presents `client-cert.pem` and trusts `server.crt`, and write your payload to the connection.
