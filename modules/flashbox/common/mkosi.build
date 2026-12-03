@@ -27,10 +27,29 @@ build_rust_package \
 # Build tdx-init
 make_git_package \
     "tdx-init" \
-    "v0.3.4" \
+    "2f198221fdae14d72e789f27c93e21d47f28a186" \
     "https://github.com/flashbots/tdx-init" \
     'go build -trimpath -ldflags "-s -w -buildid=" -o ./build/tdx-init' \
     "build/tdx-init:/usr/bin/tdx-init"
+
+# Build OpenSSH for the control-plane (port 22) and searcher container (port 10022)
+# SSH servers. 10.6p1 is the first release with the post-quantum hybrid
+# ssh-mldsa44-ed25519 signature type; Debian trixie and trixie-backports ship
+# older versions. Built without OpenSSL and zlib: ML-KEM, ML-DSA, Ed25519 and
+# ChaCha20-Poly1305 are all built in, so the binaries only need libc and
+# libcrypt, which lets the searcher container (Ubuntu 26.04, newer glibc) run
+# the same binaries from a read-only bind mount.
+OPENSSH_COMMIT="a8c72b842423f0774f542d3c2197247c3dd28d74"
+make_git_package \
+    "openssh-portable" \
+    "V_10_6_P1" \
+    "https://github.com/openssh/openssh-portable" \
+    'test "$(git rev-parse HEAD)" = "'"$OPENSSH_COMMIT"'" && autoreconf -fi && ./configure --prefix=/opt/flashbox-ssh --sysconfdir=/etc/flashbox-ssh --with-privsep-path=/run/sshd --with-privsep-user=sshd --with-pid-dir=/run --without-openssl --without-zlib --without-pam --without-selinux --without-kerberos5 --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx && make -j$(nproc)' \
+    "sshd:/opt/flashbox-ssh/sbin/sshd" \
+    "sshd-session:/opt/flashbox-ssh/libexec/sshd-session" \
+    "sshd-auth:/opt/flashbox-ssh/libexec/sshd-auth" \
+    "sftp-server:/opt/flashbox-ssh/libexec/sftp-server" \
+    "ssh-keygen:/opt/flashbox-ssh/bin/ssh-keygen"
 
 # Build ssh-pubkey-server
 make_git_package \

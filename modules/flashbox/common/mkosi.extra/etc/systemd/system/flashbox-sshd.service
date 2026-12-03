@@ -1,0 +1,20 @@
+[Unit]
+Description=Control-plane SSH server (OpenSSH, post-quantum only)
+After=wait-for-key.service searcher-firewall.service
+Requires=wait-for-key.service searcher-firewall.service
+
+[Service]
+Type=simple
+# Privilege separation directory, compiled in as /run/sshd
+RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
+ExecStartPre=/usr/bin/chown -R searcher:searcher /home/searcher
+# /etc is volatile, so this is a fresh host key on every boot.
+ExecStartPre=/bin/sh -c 'test -f /etc/flashbox-ssh/ssh_host_mldsa44_ed25519_key || /opt/flashbox-ssh/bin/ssh-keygen -q -t mldsa44-ed25519 -N "" -C "" -f /etc/flashbox-ssh/ssh_host_mldsa44_ed25519_key'
+ExecStartPre=/opt/flashbox-ssh/sbin/sshd -t -f /etc/flashbox-ssh/sshd_config
+ExecStart=/opt/flashbox-ssh/sbin/sshd -D -e -f /etc/flashbox-ssh/sshd_config
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=minimal.target

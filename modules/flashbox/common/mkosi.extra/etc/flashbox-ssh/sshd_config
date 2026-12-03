@@ -1,0 +1,52 @@
+# Flashbox control-plane SSH server (OpenSSH 10.6p1, built in mkosi.build).
+# Replaces dropbear. Only post-quantum algorithms are enabled; there is no
+# fallback to classical-only key exchange or Ed25519-only keys.
+
+Port 22
+ListenAddress 0.0.0.0
+AddressFamily inet
+
+HostKey /etc/flashbox-ssh/ssh_host_mldsa44_ed25519_key
+
+# Post-quantum hybrid key exchange only.
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
+# Hybrid ML-DSA-44 + Ed25519 signatures only, for host and user keys.
+HostKeyAlgorithms ssh-mldsa44-ed25519
+PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
+CASignatureAlgorithms ssh-mldsa44-ed25519
+Ciphers chacha20-poly1305@openssh.com,aes256-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+
+# Only the searcher user, only with the key written by tdx-init.
+AllowUsers searcher
+AuthorizedKeysFile .ssh/authorized_keys
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+HostbasedAuthentication no
+PermitRootLogin no
+PermitEmptyPasswords no
+PermitUserEnvironment no
+StrictModes yes
+
+# Same restrictions as the old dropbear flags (-s -w -g -m -j -k), and more.
+DisableForwarding yes
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+GatewayPorts no
+PermitTTY no
+PrintMotd no
+Banner none
+
+LoginGraceTime 30
+MaxAuthTries 3
+MaxStartups 10:30:60
+ClientAliveInterval 30
+ClientAliveCountMax 4
+
+
+LogLevel VERBOSE

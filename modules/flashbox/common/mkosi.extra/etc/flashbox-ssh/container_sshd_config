@@ -1,0 +1,41 @@
+# Searcher container (data-plane) SSH server.
+# The binaries come from the image (/opt/flashbox-ssh, OpenSSH 10.6p1) and are
+# bind-mounted read-only into the container together with this file.
+# Only post-quantum algorithms are enabled.
+
+Port 22
+
+HostKey /etc/searcher/ssh_hostkey/host_key
+
+# Post-quantum hybrid key exchange only.
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
+# Hybrid ML-DSA-44 + Ed25519 signatures only, for host and user keys.
+HostKeyAlgorithms ssh-mldsa44-ed25519
+PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
+CASignatureAlgorithms ssh-mldsa44-ed25519
+Ciphers chacha20-poly1305@openssh.com,aes256-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+
+AllowUsers root
+PermitRootLogin prohibit-password
+AuthorizedKeysFile .ssh/authorized_keys
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+HostbasedAuthentication no
+PermitEmptyPasswords no
+PermitUserEnvironment no
+StrictModes yes
+
+# Same behaviour as the Ubuntu openssh-server defaults the container used
+# before: TTYs, TCP forwarding and sftp/scp work in maintenance mode.
+X11Forwarding no
+PrintMotd no
+
+ClientAliveInterval 30
+ClientAliveCountMax 4
+
+Subsystem sftp /opt/flashbox-ssh/libexec/sftp-server
+
+LogLevel VERBOSE

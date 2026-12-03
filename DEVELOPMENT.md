@@ -384,7 +384,7 @@ Sometimes you need to modify existing systemd services rather than creating new 
 
 Create drop-in directories to override specific settings:
 
-**`mymodule/mkosi.extra/etc/systemd/system/dropbear.service.d/custom.conf`**:
+**`mymodule/mkosi.extra/etc/systemd/system/lighthouse.service.d/custom.conf`**:
 ```ini
 [Unit]
 # Add additional dependencies
@@ -393,7 +393,7 @@ Requires=wait-for-key.service
 
 [Service]
 # Override or add environment variables
-Environment=DROPBEAR_EXTRA_ARGS="-s -w -g"
+Environment=RUST_LOG=info
 # Add pre-start commands
 ExecStartPre=/usr/bin/setup-keys
 ```

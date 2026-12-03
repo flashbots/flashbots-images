@@ -7,6 +7,12 @@ import time
 
 import pytest
 
+# The image only accepts post-quantum ssh-mldsa44-ed25519 keys and host keys,
+# which need OpenSSH 10.6 or newer on the test runner. Point these at a newer
+# build if the system OpenSSH is older.
+SSH_BIN = os.environ.get("SSH_BIN", "ssh")
+SSH_KEYGEN_BIN = os.environ.get("SSH_KEYGEN_BIN", "ssh-keygen")
+
 SSH_OPTS = [
     "-o", "BatchMode=yes",
     "-o", "ConnectTimeout=10",
@@ -24,26 +30,26 @@ def vm_ip():
 
 @pytest.fixture(scope="session")
 def searcher_key():
-    """Ed25519 keypair registered as the searcher key.
+    """ssh-mldsa44-ed25519 keypair registered as the searcher key.
 
-    Persisted across runs (default ~/.cache/flashbox-itest/id_ed25519,
+    Persisted across runs (default ~/.cache/flashbox-itest/id_mldsa44_ed25519,
     override with SEARCHER_KEY_FILE): push_key and initialize only work
     once per VM, but a saved key keeps ssh working on reruns against an
     already-claimed VM.
     """
     keyfile = pathlib.Path(os.environ.get(
         "SEARCHER_KEY_FILE",
-        os.path.expanduser("~/.cache/flashbox-itest/id_ed25519"),
+        os.path.expanduser("~/.cache/flashbox-itest/id_mldsa44_ed25519"),
     ))
     if not keyfile.exists():
         keyfile.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            ["ssh-keygen", "-t", "ed25519", "-N", "", "-q", "-f", str(keyfile)],
+            [SSH_KEYGEN_BIN, "-t", "mldsa44-ed25519", "-N", "", "-q", "-f", str(keyfile)],
             check=True,
         )
-    # tdx-init expects only the base64 blob, not the full authorized_keys line
-    blob = keyfile.with_suffix(".pub").read_text().split()[1]
-    return {"private": str(keyfile), "pub_blob": blob}
+    # tdx-init expects the "<type> <base64>" public key line
+    pub_line = " ".join(keyfile.with_suffix(".pub").read_text().split()[:2])
+    return {"private": str(keyfile), "pub_line": pub_line}
 
 
 @pytest.fixture(scope="session")
@@ -62,11 +68,11 @@ def known_hosts_file(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def searchersh(vm_ip, searcher_key, known_hosts_file):
-    """Run a searchersh menu command over dropbear."""
+    """Run a searchersh menu command over the control-plane sshd."""
 
     def run(command, timeout=60, input_text=None):
         return subprocess.run(
-            ["ssh", *SSH_OPTS,
+            [SSH_BIN, *SSH_OPTS,
              "-o", "StrictHostKeyChecking=yes",
              "-o", f"UserKnownHostsFile={known_hosts_file}",
              "-i", searcher_key["private"],
@@ -84,7 +90,7 @@ def containersh(vm_ip, searcher_key, known_hosts_file):
 
     def run(command, timeout=60):
         return subprocess.run(
-            ["ssh", *SSH_OPTS,
+            [SSH_BIN, *SSH_OPTS,
              "-o", "StrictHostKeyChecking=yes",
              "-o", f"UserKnownHostsFile={known_hosts_file}",
              "-p", str(DATA_SSH_PORT),

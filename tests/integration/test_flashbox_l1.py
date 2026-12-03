@@ -2,10 +2,10 @@
 
 Runs against the ephemeral TDX VM deployed by the workflow. Tests follow
 the real first-boot chain, which gates almost everything behind key
-registration (dropbear Requires=wait-for-key, ssh-pubkey-server and
-attested-tls-proxy sit behind dropbear):
+registration (flashbox-sshd Requires=wait-for-key, ssh-pubkey-server and
+attested-tls-proxy sit behind flashbox-sshd):
 
-    wait-for-key (8080) -> push key -> dropbear (22)
+    wait-for-key (8080) -> push key -> flashbox-sshd (22)
         -> ssh-pubkey-server -> attested-tls-proxy (8745)
         -> initialize -> /persistent -> searcher container
 
@@ -21,7 +21,7 @@ import time
 import pytest
 import requests
 
-from conftest import DATA_SSH_PORT, wait_for_port
+from conftest import DATA_SSH_PORT, SSH_KEYGEN_BIN, wait_for_port
 
 KEY_REGISTER_PORT = 8080
 ATTESTATION_PORT = 8745
@@ -113,9 +113,8 @@ def fetch_attested_host_keys(vm_ip, tmp_path):
         host_keys = [line.strip() for line in resp.text.splitlines()
                      if line.strip()]
         assert host_keys and all(
-            key.split()[0].startswith(("ssh-", "ecdsa-", "sk-"))
-            for key in host_keys
-        ), f"attested /pubkey returned no valid SSH host keys: {resp.text!r}"
+            key.split()[0] == "ssh-mldsa44-ed25519" for key in host_keys
+        ), f"attested /pubkey returned non post-quantum host keys: {resp.text!r}"
         return host_keys
     finally:
         proxy.kill()
@@ -130,17 +129,33 @@ def test_deploy(vm_ip):
         "tdx-init key server (8080) never came up"
 
 
+def test_push_ed25519_key_rejected(vm_ip, tmp_path):
+    # Only ssh-mldsa44-ed25519 keys are accepted; there is no Ed25519 fallback.
+    keyfile = tmp_path / "id_ed25519"
+    subprocess.run(
+        [SSH_KEYGEN_BIN, "-t", "ed25519", "-N", "", "-q", "-f", str(keyfile)],
+        check=True,
+    )
+    pub = keyfile.with_suffix(".pub").read_text().split()
+    for body in (pub[1], " ".join(pub[:2])):
+        resp = requests.post(
+            f"http://{vm_ip}:{KEY_REGISTER_PORT}", data=body, timeout=5,
+        )
+        assert resp.status_code == 400, \
+            f"Ed25519 key was not rejected ({resp.status_code}): {resp.text}"
+
+
 def test_push_key(vm_ip, searcher_key):
     resp = requests.post(
         f"http://{vm_ip}:{KEY_REGISTER_PORT}",
-        data=searcher_key["pub_blob"],
+        data=searcher_key["pub_line"],
         timeout=5,
     )
     assert resp.status_code == 200, resp.text
 
 
 def test_attest(vm_ip, tmp_path, known_hosts_file):
-    # the key push releases wait-for-key, which lets dropbear and then
+    # the key push releases wait-for-key, which lets flashbox-sshd and then
     # attested-tls-proxy start. The port coming up validates the boot
     # chain, so that part stays a hard failure
     assert wait_for_port(vm_ip, ATTESTATION_PORT, timeout=60, interval=5), \
@@ -206,8 +221,13 @@ def test_hostkey_dir_readonly(vm_ip, tmp_path, known_hosts_file, containersh):
     """
     hostkey_dir = "/etc/searcher/ssh_hostkey"
 
-    result = containersh("/usr/sbin/sshd -T 2>/dev/null | grep -i '^hostkey '")
-    assert result.stdout.split() == ["hostkey", f"{hostkey_dir}/host_key"], \
+    result = containersh(
+        "/opt/flashbox-ssh/sbin/sshd -T -f /etc/flashbox-ssh/sshd_config"
+        " 2>/dev/null | grep -i '^hostkey '"
+    )
+    fields = result.stdout.split()
+    assert [f.lower() for f in fields[:1]] + fields[1:] == \
+        ["hostkey", f"{hostkey_dir}/host_key"], \
         f"container sshd is not using the guest-OS key: {result.stdout!r}"
 
     for attempt in (

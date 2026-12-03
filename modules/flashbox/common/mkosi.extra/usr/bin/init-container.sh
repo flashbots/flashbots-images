@@ -16,15 +16,12 @@ PROMETHEUS_PROXY_IP=10.88.0.100  # host firewall allows in ALWAYS_OUT
 # bind-mounted read-only below, and host_key.pub is what ssh-pubkey-server
 # publishes on the attested :8745 endpoint, which is open in production mode.
 # If the container could write here, a searcher could publish arbitrary data
-# through /pubkey. The image has no ssh-keygen, so generate with dropbearkey and
-# convert to the OpenSSH format the container's sshd expects. /etc is volatile,
-# so this is a fresh key per boot, same as the dropbear host key.
+# through /pubkey. Post-quantum hybrid ML-DSA-44 + Ed25519 key, generated with
+# the image's OpenSSH. /etc is volatile, so this is a fresh key per boot, same
+# as the control-plane host key.
 HOSTKEY_DIR=/etc/searcher/ssh_hostkey
 if [ ! -f "$HOSTKEY_DIR/host_key" ]; then
-    dropbearkey -t ed25519 -f "$HOSTKEY_DIR/host_key.dropbear"
-    dropbearconvert dropbear openssh "$HOSTKEY_DIR/host_key.dropbear" "$HOSTKEY_DIR/host_key"
-    dropbearkey -y -f "$HOSTKEY_DIR/host_key.dropbear" | grep "^ssh-" > "$HOSTKEY_DIR/host_key.pub"
-    rm -f "$HOSTKEY_DIR/host_key.dropbear" "$HOSTKEY_DIR/host_key.dropbear.pub"
+    /opt/flashbox-ssh/bin/ssh-keygen -q -t mldsa44-ed25519 -N "" -C "" -f "$HOSTKEY_DIR/host_key"
 fi
 chmod 600 "$HOSTKEY_DIR/host_key"
 # Container root maps to the searcher uid under rootless podman, so it can read the key
@@ -38,9 +35,14 @@ chown -R searcher:searcher "$HOSTKEY_DIR"
 
 # BOB_SEARCHER_EXTRA_PODMAN_FLAGS is unescaped, it's sourced from trusted hardcoded file
 
+# tdx-init writes the key as "ssh-mldsa44-ed25519 <base64>" after checking its
+# wire format; check the shape again before it goes into a shell command.
 SEARCHER_KEY=$(cat /etc/searcher_key)
-case $SEARCHER_KEY in *[!A-Za-z0-9+/]*) echo "Invalid searcher key" >&2; exit 1 ;; esac
-[ ${#SEARCHER_KEY} -eq 68 ] || { echo "Invalid searcher key" >&2; exit 1; }
+SEARCHER_KEY_TYPE=${SEARCHER_KEY%% *}
+SEARCHER_KEY_B64=${SEARCHER_KEY#* }
+[ "$SEARCHER_KEY_TYPE" = "ssh-mldsa44-ed25519" ] || { echo "Invalid searcher key type" >&2; exit 1; }
+case $SEARCHER_KEY_B64 in ""|*[!A-Za-z0-9+/=]*) echo "Invalid searcher key" >&2; exit 1 ;; esac
+[ ${#SEARCHER_KEY_B64} -eq 1828 ] || { echo "Invalid searcher key" >&2; exit 1; }
 
 echo "Starting $NAME..."
 su -s /bin/sh searcher -c "cd ~ && podman run -d \
@@ -51,25 +53,28 @@ su -s /bin/sh searcher -c "cd ~ && podman run -d \
     -v /persistent/searcher:/persistent:rw \
     -v /persistent/input:/persistent/input:rw \
     -v /etc/searcher/ssh_hostkey:/etc/searcher/ssh_hostkey:ro \
+    -v /opt/flashbox-ssh:/opt/flashbox-ssh:ro \
+    -v /etc/flashbox-ssh/container_sshd_config:/etc/flashbox-ssh/sshd_config:ro \
     -v /persistent/searcher_logs:/var/log/searcher:rw \
     -v /etc/searcher-logrotate.conf:/tmp/searcher.conf:ro \
     $BOB_SEARCHER_EXTRA_PODMAN_FLAGS \
-    docker.io/library/ubuntu:24.04 \
+    docker.io/library/ubuntu:26.04 \
     /bin/sh -c ' \
         DEBIAN_FRONTEND=noninteractive apt-get update && \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server logrotate cron && \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y logrotate cron && \
         cp /tmp/searcher.conf /etc/logrotate.d/searcher.conf && \
         chown root:root /etc/logrotate.d/searcher.conf && \
+        (id -u sshd >/dev/null 2>&1 || useradd -r -M -d /run/sshd -s /usr/sbin/nologin sshd) && \
+        usermod -p \"*\" root && \
         mkdir -p /run/sshd && \
+        chmod 755 /run/sshd && \
         mkdir -p /root/.ssh && \
-        echo \"ssh-ed25519 $SEARCHER_KEY\" > /root/.ssh/authorized_keys && \
+        echo \"$SEARCHER_KEY\" > /root/.ssh/authorized_keys && \
         chmod 700 /root/.ssh && \
         chmod 600 /root/.ssh/authorized_keys && \
-        mkdir -p /etc/ssh/sshd_config.d && \
-        echo \"HostKey /etc/searcher/ssh_hostkey/host_key\" > /etc/ssh/sshd_config.d/00-hostkey.conf && \
         echo \"0 * * * * root /usr/sbin/logrotate /etc/logrotate.d/searcher.conf\" > /etc/cron.d/searcher-logrotate && \
         service cron start && \
-        while true; do /usr/sbin/sshd -D -e; sleep 5; done'"
+        while true; do /opt/flashbox-ssh/sbin/sshd -D -e -f /etc/flashbox-ssh/sshd_config; sleep 5; done'"
 
 # Attempt a quick check that the container is running
 for i in $(seq 1 5); do
