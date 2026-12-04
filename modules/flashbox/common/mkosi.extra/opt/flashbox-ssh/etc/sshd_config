@@ -1,0 +1,17 @@
+# Searcher container sshd (port 10022): the image's OpenSSH 10.6 build,
+# bind-mounted read-only into the container with this file.
+HostKey /etc/searcher/ssh_hostkey/host_key
+
+# Post-quantum only: hybrid key exchange, ssh-mldsa44-ed25519 host and user keys.
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
+HostKeyAlgorithms ssh-mldsa44-ed25519
+PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
+
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+
+# As in Ubuntu's openssh-server defaults, which the container used before.
+PrintMotd no
+AcceptEnv LANG LC_*
+Subsystem sftp /opt/flashbox-ssh/libexec/sftp-server
