@@ -21,7 +21,8 @@ import time
 import pytest
 import requests
 
-from conftest import DATA_SSH_PORT, SSH_OPTS, wait_for_port
+from conftest import (DATA_SSH_PORT, SSH_BIN, SSH_KEYGEN_BIN, SSH_OPTS,
+                      wait_for_port)
 
 KEY_REGISTER_PORT = 8080
 ATTESTATION_PORT = 8745
@@ -113,9 +114,8 @@ def fetch_attested_host_keys(vm_ip, tmp_path):
         host_keys = [line.strip() for line in resp.text.splitlines()
                      if line.strip()]
         assert host_keys and all(
-            key.split()[0].startswith(("ssh-", "ecdsa-", "sk-"))
-            for key in host_keys
-        ), f"attested /pubkey returned no valid SSH host keys: {resp.text!r}"
+            key.split()[0] == "ssh-mldsa44-ed25519" for key in host_keys
+        ), f"attested /pubkey must serve only ssh-mldsa44-ed25519 host keys: {resp.text!r}"
         return host_keys
     finally:
         proxy.kill()
@@ -126,7 +126,7 @@ def assert_classical_kex_refused(vm_ip, port):
     # the refusal at INFO and uses the first LogLevel it gets, so this one
     # goes before SSH_OPTS (LogLevel=ERROR).
     result = subprocess.run(
-        ["ssh", "-o", "LogLevel=INFO", *SSH_OPTS,
+        [SSH_BIN, "-o", "LogLevel=INFO", *SSH_OPTS,
          "-o", "KexAlgorithms=curve25519-sha256",
          "-o", "UserKnownHostsFile=/dev/null", "-p", str(port),
          f"searcher@{vm_ip}", "true"],
@@ -146,10 +146,25 @@ def test_deploy(vm_ip):
         "tdx-init key server (8080) never came up"
 
 
+def test_classical_key_refused(vm_ip, tmp_path):
+    keyfile = tmp_path / "id_ed25519"
+    subprocess.run(
+        [SSH_KEYGEN_BIN, "-t", "ed25519", "-N", "", "-q", "-f", str(keyfile)],
+        check=True,
+    )
+    resp = requests.post(
+        f"http://{vm_ip}:{KEY_REGISTER_PORT}",
+        data=(tmp_path / "id_ed25519.pub").read_text(),
+        timeout=5,
+    )
+    assert resp.status_code == 400, \
+        f"key server did not refuse an Ed25519 key: {resp.status_code} {resp.text}"
+
+
 def test_push_key(vm_ip, searcher_key):
     resp = requests.post(
         f"http://{vm_ip}:{KEY_REGISTER_PORT}",
-        data=searcher_key["pub_blob"],
+        data=searcher_key["pub_line"],
         timeout=5,
     )
     assert resp.status_code == 200, resp.text
@@ -232,6 +247,17 @@ def test_ssh_in(vm_ip, tmp_path, known_hosts_file, containersh):
 
 
 @pytest.mark.dependency(depends=["container_ssh"])
+def test_container_accepts_only_mldsa_keys(containersh):
+    result = containersh(
+        "/opt/flashbox-ssh/sbin/sshd -T 2>/dev/null"
+        " | grep -iE '^(hostkeyalgorithms|pubkeyacceptedalgorithms) '")
+    assert sorted(result.stdout.lower().splitlines()) == [
+        "hostkeyalgorithms ssh-mldsa44-ed25519",
+        "pubkeyacceptedalgorithms ssh-mldsa44-ed25519",
+    ], f"container sshd accepts other key types: {result.stdout!r}"
+
+
+@pytest.mark.dependency(depends=["container_ssh"])
 def test_hostkey_dir_readonly(vm_ip, tmp_path, known_hosts_file, containersh):
     """A searcher must not be able to influence what /pubkey serves.
 
@@ -244,8 +270,9 @@ def test_hostkey_dir_readonly(vm_ip, tmp_path, known_hosts_file, containersh):
     """
     hostkey_dir = "/etc/searcher/ssh_hostkey"
 
-    result = containersh("/usr/sbin/sshd -T 2>/dev/null | grep -i '^hostkey '")
-    assert result.stdout.split() == ["hostkey", f"{hostkey_dir}/host_key"], \
+    result = containersh(
+        "/opt/flashbox-ssh/sbin/sshd -T 2>/dev/null | grep -i '^hostkey '")
+    assert result.stdout.lower().split() == ["hostkey", f"{hostkey_dir}/host_key"], \
         f"container sshd is not using the guest-OS key: {result.stdout!r}"
 
     for attempt in (
