@@ -20,7 +20,7 @@ PROMETHEUS_PROXY_IP=10.88.0.100  # host firewall allows in ALWAYS_OUT
 # the control-plane host key.
 HOSTKEY_DIR=/etc/searcher/ssh_hostkey
 if [ ! -f "$HOSTKEY_DIR/host_key" ]; then
-    ssh-keygen -q -t ed25519 -N "" -C "" -f "$HOSTKEY_DIR/host_key"
+    ssh-keygen -q -t mldsa44-ed25519 -N "" -C "" -f "$HOSTKEY_DIR/host_key"
 fi
 chmod 600 "$HOSTKEY_DIR/host_key"
 # Container root maps to the searcher uid under rootless podman, so it can read the key
@@ -34,9 +34,13 @@ chown -R searcher:searcher "$HOSTKEY_DIR"
 
 # BOB_SEARCHER_EXTRA_PODMAN_FLAGS is unescaped, it's sourced from trusted hardcoded file
 
+# tdx-init stores "ssh-mldsa44-ed25519 <base64>". Check the exact shape again
+# before the key goes into a shell command: the fixed 36-character blob header,
+# then 1792 base64 characters (see tdx-init's keyRe).
 SEARCHER_KEY=$(cat /etc/searcher_key)
-case $SEARCHER_KEY in *[!A-Za-z0-9+/]*) echo "Invalid searcher key" >&2; exit 1 ;; esac
-[ ${#SEARCHER_KEY} -eq 68 ] || { echo "Invalid searcher key" >&2; exit 1; }
+SEARCHER_KEY_REST=${SEARCHER_KEY#ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVA}
+case $SEARCHER_KEY_REST in *[!A-Za-z0-9+/]*) echo "Invalid searcher key" >&2; exit 1 ;; esac
+[ "$SEARCHER_KEY_REST" != "$SEARCHER_KEY" ] && [ ${#SEARCHER_KEY_REST} -eq 1792 ] || { echo "Invalid searcher key" >&2; exit 1; }
 
 echo "Starting $NAME..."
 su -s /bin/sh searcher -c "cd ~ && podman run -d \
@@ -47,26 +51,25 @@ su -s /bin/sh searcher -c "cd ~ && podman run -d \
     -v /persistent/searcher:/persistent:rw \
     -v /persistent/input:/persistent/input:rw \
     -v /etc/searcher/ssh_hostkey:/etc/searcher/ssh_hostkey:ro \
+    -v /opt/flashbox-ssh:/opt/flashbox-ssh:ro \
     -v /persistent/searcher_logs:/var/log/searcher:rw \
     -v /etc/searcher-logrotate.conf:/tmp/searcher.conf:ro \
     $BOB_SEARCHER_EXTRA_PODMAN_FLAGS \
     docker.io/library/ubuntu:24.04 \
     /bin/sh -c ' \
         DEBIAN_FRONTEND=noninteractive apt-get update && \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server logrotate cron && \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-client logrotate cron && \
         cp /tmp/searcher.conf /etc/logrotate.d/searcher.conf && \
         chown root:root /etc/logrotate.d/searcher.conf && \
+        (id -u sshd >/dev/null 2>&1 || useradd -r -M -d /run/sshd -s /usr/sbin/nologin sshd) && \
         mkdir -p /run/sshd && \
         mkdir -p /root/.ssh && \
-        echo \"ssh-ed25519 $SEARCHER_KEY\" > /root/.ssh/authorized_keys && \
+        echo \"$SEARCHER_KEY\" > /root/.ssh/authorized_keys && \
         chmod 700 /root/.ssh && \
         chmod 600 /root/.ssh/authorized_keys && \
-        mkdir -p /etc/ssh/sshd_config.d && \
-        echo \"HostKey /etc/searcher/ssh_hostkey/host_key\" > /etc/ssh/sshd_config.d/00-flashbox.conf && \
-        echo \"KexAlgorithms sntrup761x25519-sha512@openssh.com\" >> /etc/ssh/sshd_config.d/00-flashbox.conf && \
         echo \"0 * * * * root /usr/sbin/logrotate /etc/logrotate.d/searcher.conf\" > /etc/cron.d/searcher-logrotate && \
         service cron start && \
-        while true; do /usr/sbin/sshd -D -e; sleep 5; done'"
+        while true; do /opt/flashbox-ssh/sbin/sshd -D -e; sleep 5; done'"
 
 # Attempt a quick check that the container is running
 for i in $(seq 1 5); do
