@@ -29,6 +29,9 @@ extra_data = "{{rbuilder.extra_data}}"
 faster_finalize = true
 full_telemetry_server_ip = "127.0.0.1"
 full_telemetry_server_port = 6060
+{{#rbuilder.gateway_drop_queue_capacity}}
+gateway_drop_queue_capacity = {{rbuilder.gateway_drop_queue_capacity}}
+{{/rbuilder.gateway_drop_queue_capacity}}
 ignore_blobs = {{rbuilder.ignore_blobs}}
 ignore_cancellable_orders = false
 {{#rbuilder.jit_lane_updates}}
