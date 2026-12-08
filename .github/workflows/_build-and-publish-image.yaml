@@ -252,6 +252,8 @@ jobs:
           COMMIT_SHORT="${HEAD_SHA:0:7}"
           BUILT="$(date -u '+%Y-%m-%d %H:%M UTC')"
           VERSION="${RELEASE_TAG#"${IMAGE}"-v}"
+          ATTESTED_TLS_PROXY_VERSION="$(sed -nE 's/^VERSION="(v[^"]+)"$/\1/p' modules/flashbox/common/mkosi.build)"
+          : "${ATTESTED_TLS_PROXY_VERSION:?Missing attested-tls-proxy release tag in mkosi.build}"
           {
             echo "## 🚀 \`${IMAGE}\`: ${RELEASE_TAG}"
             echo ""
@@ -284,7 +286,7 @@ jobs:
             echo "> [!NOTE]"
             echo "> **\`portable_measurements.json\`** (attached, also on R2): the OS image hashes used to compute expected TDX measurements for this image on GCP, from [\`Easy-TEE/attest\`](https://github.com/Easy-TEE/attest). Reproduce them yourself with the steps below."
             echo ">"
-            echo "> 📖 Details: [attestation walkthrough](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/flashbox-l1/readme.md#attestation-walkthrough) · [attested-tls-proxy](https://github.com/flashbots/attested-tls-proxy)"
+            echo "> 📖 Details: [attestation walkthrough](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/modules/flashbox/flashbox-l1/readme.md#attestation-walkthrough)"
             echo ""
             echo "### 🔏 Verify build and SBOM"
             echo ""
@@ -316,12 +318,12 @@ jobs:
             echo ""
             echo "### 🔐 Attest your running VM"
             echo ""
-            echo "To verify your running VM, generate an Intel-signed TDX quote and validate it against expected measurements using [\`attested-tls-proxy\`](https://github.com/flashbots/attested-tls-proxy) over attested TLS."
+            echo "To verify your running VM, use [attested-tls-proxy ${ATTESTED_TLS_PROXY_VERSION}](https://github.com/flashbots/attested-tls-proxy/releases/tag/${ATTESTED_TLS_PROXY_VERSION}) to validate its Intel-signed TDX quote and expected measurements over attested TLS. Use the same proxy release as the image so both ends support the same TLS key exchange."
             echo ""
             echo '   ```bash'
-            echo "   git clone https://github.com/flashbots/attested-tls-proxy"
+            echo "   git clone --branch ${ATTESTED_TLS_PROXY_VERSION} --depth 1 https://github.com/flashbots/attested-tls-proxy.git"
             echo "   cd attested-tls-proxy"
-            echo "   cargo run -- attested-get --allow-self-signed --measurements-file ../build/portable_measurements.json <your-instance-ip>:8745/pubkey && printf '\\n✅ VM matches YOUR build\\n'"
+            printf '%s\n' '   cargo run --locked -- attested-get --allow-self-signed --measurements-file ../build/portable_measurements.json "<your-instance-ip>:8745/pubkey"'
             echo '   ```'
           } > release-notes.md
 
