@@ -61,19 +61,19 @@ To recap, searchers have two access points to the machine, both via SSH:
 1. Data plane: accessing the rootless podman container through OpenSSH server
 2. Control plane: executing small pre-defined scripts on the host through a second OpenSSH server
 
-SSH and the input channel accept only hybrid post-quantum key exchange, so recorded traffic cannot be decrypted later by a quantum computer. Each method combines a post-quantum algorithm with classical X25519. The attestation endpoint prefers `X25519MLKEM768` but still accepts classical key exchange until the image pins an attested-tls-proxy release that enforces it ([attested-tls-proxy#204](https://github.com/flashbots/attested-tls-proxy/pull/204)). Host and user keys do not change; the searcher key is still Ed25519.
+SSH, the attestation endpoint and the input channel accept only hybrid post-quantum key exchange, so recorded traffic cannot be decrypted later by a quantum computer. Each method combines a post-quantum algorithm with classical X25519. Host and user keys do not change; the searcher key is still Ed25519.
 
 | Port  | Service | Key exchange |
 |-------|---------|--------------|
 | 22    | Control-plane OpenSSH | `mlkem768x25519-sha256`, `sntrup761x25519-sha512` |
 | 10022 | Container OpenSSH (Ubuntu 24.04) | `sntrup761x25519-sha512@openssh.com` |
-| 8745  | attested-tls-proxy | TLS 1.3, `X25519MLKEM768` preferred, classical still accepted |
+| 8745  | attested-tls-proxy | TLS 1.3, `X25519MLKEM768` |
 | 27018 | input-only-proxy | TLS 1.3, `X25519MLKEM768` |
 
 Client requirements:
-- SSH: OpenSSH 9.0 or newer works with default settings. OpenSSH 8.5 to 8.9 needs `-o KexAlgorithms=+sntrup761x25519-sha512@openssh.com`.
+- SSH: OpenSSH 8.9 or newer works with default settings. OpenSSH 8.5 to 8.8 needs `-o KexAlgorithms=+sntrup761x25519-sha512@openssh.com`.
 - Input channel (27018): a TLS 1.3 client with `X25519MLKEM768`, for example OpenSSL 3.5 or newer, rustls with the aws-lc-rs provider (0.23.27 or newer), or Go 1.24 or newer.
-- Attestation (8745): a current [attested-tls-proxy](https://github.com/flashbots/attested-tls-proxy) client.
+- Attestation (8745): an [attested-tls-proxy](https://github.com/flashbots/attested-tls-proxy) client v2.0.0 or newer, which offers `X25519MLKEM768`.
 
 Firewall Rules
 ------------------------

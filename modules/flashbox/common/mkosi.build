@@ -43,8 +43,8 @@ make_git_package \
 
 # The proxy package also includes the attestation provider server.
 # The devops Flashbox integration workflow reads this VERSION assignment.
-VERSION="v2.0.9"
-expected_sha256='3854c4363a0fe48477a6d79c3bc31abb8e0bac92b84875baac07f304c0575b8f'
+VERSION="v2.10.0"
+expected_sha256='54fb79a7c8055dd0f0edd43340a84d1ab4ba749148d9de442a83a80ae0c422bb'
 attested_tls_deb="$PACKAGEDIR/attested-tls-proxy.deb"
 curl -sSfL "https://github.com/flashbots/attested-tls-proxy/releases/download/${VERSION}/attested-tls-proxy_1.${VERSION}_amd64.deb" \
     -o "$attested_tls_deb"
@@ -53,5 +53,5 @@ printf '%s  %s\n' "$expected_sha256" "$attested_tls_deb" | sha256sum --check
 # Build input-only-proxy
 build_rust_package \
     "input-only-proxy" \
-    "v0.0.4" \
+    "v0.0.5" \
     "https://github.com/flashbots/input-only-proxy"

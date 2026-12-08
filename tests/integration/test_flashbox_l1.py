@@ -168,6 +168,19 @@ def test_attest(vm_ip, tmp_path, known_hosts_file):
     ))
 
 
+def test_attestation_refuses_classical_kex(vm_ip):
+    # attested-tls-proxy accepts only X25519MLKEM768. A client offering only
+    # X25519 must get TLS alert 40 (handshake failure); a closed port or a
+    # completed handshake produces no such alert, so neither can pass this.
+    result = subprocess.run(
+        ["openssl", "s_client", "-connect", f"{vm_ip}:{ATTESTATION_PORT}",
+         "-tls1_3", "-groups", "X25519"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+    )
+    assert "alert number 40" in result.stderr, \
+        f"8745 did not refuse classical key exchange: {result.stderr[-500:]!r}"
+
+
 def test_control_plane_refuses_classical_kex(vm_ip):
     assert_classical_kex_refused(vm_ip, 22)
 
