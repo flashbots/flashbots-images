@@ -651,7 +651,7 @@ Developer Notes
 10. TDX attestation provider (`attestation-provider-server.service`) — runs as root with access to the local TDX quote interface. It accepts requests over `/run/attestation-provider/attestation.sock`, which the dedicated `attestation-provider` group can access.
 11. Attested TLS proxy (`attested-tls-proxy.service`) — runs as an unprivileged user after the SSH pubkey server and once the provider socket accepts connections. The attested `:8745` channel is available after key registration, before the searcher's first SSH.
 
-The provider runs without IP networking. Azure quote generation requires network access, so Azure builds have the attested endpoint disabled.
+The provider runs without IP networking.
 
 ### Testing
 
