@@ -48,7 +48,7 @@ make_git_package \
 # ML-KEM, ML-DSA and Ed25519 are built in, and the binaries need only libc
 # (GLIBC_2.38) and libcrypt. The commit is V_10_6_P2 plus the stable-branch fix
 # "include stdlib.h for free/freezero", without which 10.6p2 fails to compile
-# with --without-pam on GCC 14.
+# with --without-openssl on GCC 14.
 make_git_package \
     "openssh-portable" \
     "b5f711c496af8475c4f89e4cb92b4ea912761596" \
