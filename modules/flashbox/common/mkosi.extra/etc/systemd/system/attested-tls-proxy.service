@@ -1,6 +1,5 @@
 [Unit]
 Description=Attested TLS Proxy Server
-ConditionVirtualization=!microsoft
 ConditionPathExists=/dev/tdx_guest
 After=ssh-pubkey-server.service attestation-provider-server.service
 Requires=ssh-pubkey-server.service

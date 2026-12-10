@@ -1,7 +1,5 @@
 [Unit]
 Description=Flashbox TDX Attestation Provider
-# Skip Azure because the provider does not support Azure TDX attestation.
-ConditionVirtualization=!microsoft
 ConditionPathExists=/dev/tdx_guest
 
 [Service]

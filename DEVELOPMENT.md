@@ -38,7 +38,7 @@ flashboxes/
 ├── scripts/                         # Build helper scripts
 │   └── verification/                # Image verification tools
 ├── services/                        # Shared systemd services
-└── mkosi.profiles/                  # Build profiles (devtools, azure)
+└── mkosi.profiles/                  # Build profiles (devtools, gcp)
 ```
 
 ## Creating a New Module

@@ -25,7 +25,7 @@ files and kernel patches under other terms, and for where to find image notices.
 - **Reproducible Builds**: Deterministic image generation using Nix and frozen Debian snapshots
 - **Confidential Computing**: Built-in support for Intel TDX and remote attestation
 - **Minimal Attack Surface**: Uses very few packages (20Mb base)
-- **Flexible Deployment**: Support for Bare Metal TDX, QEMU, Azure, and GCP
+- **Flexible Deployment**: Support for Bare Metal TDX, QEMU, and GCP
 
 ## 🚀 Quick Start
 
