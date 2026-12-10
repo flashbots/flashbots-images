@@ -15,12 +15,9 @@ mkosi-chroot usermod -p "$HASH" root
 # Remove git files in custom/ folder
 mkosi-chroot rm /.gitignore /.gitkeep || true
 
-if [ -f "$BUILDROOT/etc/default/dropbear" ]; then
-    # Remove -s, -w, -g flags from dropbear args
-    sed -i '/^DROPBEAR_EXTRA_ARGS=/s/-[swg] \?//g' "$BUILDROOT/etc/default/dropbear"
-else
-    echo "PermitRootLogin yes" >> "$BUILDROOT/etc/ssh/sshd_config"
-    echo "PasswordAuthentication yes" >> "$BUILDROOT/etc/ssh/sshd_config"
-    mkosi-chroot systemctl unmask ssh.service ssh.socket systemd-user-sessions.service
-    mkosi-chroot systemctl add-wants minimal.target ssh.service systemd-user-sessions.service
-fi
+# sshd uses the first value it reads, and sshd_config includes sshd_config.d
+# first, so this file sorts before any image drop-in (e.g. flashbox's 10-flashbox.conf).
+mkdir -p "$BUILDROOT/etc/ssh/sshd_config.d"
+printf 'PermitRootLogin yes\nPasswordAuthentication yes\n' > "$BUILDROOT/etc/ssh/sshd_config.d/00-devtools.conf"
+mkosi-chroot systemctl unmask ssh.service systemd-user-sessions.service
+mkosi-chroot systemctl add-wants minimal.target ssh.service systemd-user-sessions.service
