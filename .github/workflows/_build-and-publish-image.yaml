@@ -160,9 +160,19 @@ jobs:
           if ((${#sbom[@]} == 0)); then
             echo "::warning::no ${ARTIFACT_PREFIX}_*.sbom.cdx.json in build/, skipping SBOM attestation"
           fi
+          notices_file="${efi[0]%.efi}.debian-copyright.tgz"
+          if [[ ! -s "$notices_file" ]]; then
+            # A manual rebuild can check out a tag from before notices were published.
+            if grep -Fqs '*.debian-copyright.tgz' ../THIRD_PARTY_NOTICES.md; then
+              echo "::error::Missing or empty build/$notices_file"
+              exit 1
+            fi
+            notices_file=""
+          fi
           sha256sum "${ARTIFACT_PREFIX}"_*.{efi,raw,tar.gz,qcow2,sbom.cdx.json} \
-            portable_measurements.json >SHA256SUMS
-          printf 'EFI_FILE=build/%s\nSBOM_FILE=%s\n' "${efi[0]}" "${sbom[0]:+build/${sbom[0]}}" >>"$GITHUB_ENV"
+            ${notices_file:+"$notices_file"} portable_measurements.json >SHA256SUMS
+          printf 'EFI_FILE=build/%s\nSBOM_FILE=%s\nDEBIAN_COPYRIGHT_FILE=%s\n' \
+            "${efi[0]}" "${sbom[0]:+build/${sbom[0]}}" "${notices_file:+build/$notices_file}" >>"$GITHUB_ENV"
 
       - name: Attest build provenance
         id: attest-provenance
@@ -231,10 +241,15 @@ jobs:
           acl = private
           use_data_integrity_protections = false
           EOF
+          notices_filter=()
+          if [[ -n "$DEBIAN_COPYRIGHT_FILE" ]]; then
+            notices_filter=(--include "/${DEBIAN_COPYRIGHT_FILE##*/}")
+          fi
           rclone copy -P --retries 3 --retries-sleep 20s --error-on-no-transfer \
             --s3-upload-concurrency=8 --transfers=8 \
             --include "${ARTIFACT_PREFIX}_*.{efi,raw,tar.gz,qcow2}" \
             --include "${ARTIFACT_PREFIX}_*.sbom.cdx.json" \
+            "${notices_filter[@]}" \
             --include "portable_measurements.json" \
             --include "SHA256SUMS" \
             --include "*.sigstore.json" \
@@ -267,7 +282,7 @@ jobs:
             echo "| Target | File | Size |"
             echo "|---|---|--:|"
             for f in build/"${ARTIFACT_PREFIX}"_*.efi build/"${ARTIFACT_PREFIX}"_*.raw build/"${ARTIFACT_PREFIX}"_*.tar.gz build/"${ARTIFACT_PREFIX}"_*.qcow2 \
-                     build/"${ARTIFACT_PREFIX}"_*.sbom.cdx.json; do
+                     build/"${ARTIFACT_PREFIX}"_*.sbom.cdx.json ${DEBIAN_COPYRIGHT_FILE:+"$DEBIAN_COPYRIGHT_FILE"}; do
               n="$(basename "$f")"
               sz="$(du -h "$f" | cut -f1)"
               case "$n" in
@@ -276,6 +291,7 @@ jobs:
                 *.tar.gz)   t="☁️ GCP disk" ;;
                 *.qcow2)    t="🧪 QEMU qcow2" ;;
                 *.cdx.json) t="🧾 SBOM (CycloneDX)" ;;
+                *.debian-copyright.tgz) t="Debian copyright notices and licenses" ;;
                 *)          t="📄 artifact" ;;
               esac
               echo "| ${t} | [\`${n}\`](${R2_PUBLIC_BASE_URL}/${R2_PATH_PREFIX}/${VERSION_DIR}/${n}) | ${sz} |"
@@ -328,7 +344,7 @@ jobs:
           assets=()
           for f in build/portable_measurements.json build/SHA256SUMS \
                    build/provenance.sigstore.json build/sbom.sigstore.json \
-                   build/"${ARTIFACT_PREFIX}"_*.efi; do
+                   "$EFI_FILE" "$DEBIAN_COPYRIGHT_FILE"; do
             [ -e "$f" ] && assets+=("$f")
           done
 

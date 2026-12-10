@@ -45,4 +45,9 @@ syft scan "dir:$root" \
         properties: [{name: "sbom:image-file", value: $file}]}' \
     >"$out.sbom.cdx.json"
 
+# Preserve the Debian notices as a companion artifact outside the image.
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+  --mode='u=rwX,go=rX' -czf "$out.debian-copyright.tgz" -C "$root" \
+  usr/share/doc usr/share/common-licenses
+
 rm -r "$root" "$OUTPUTDIR/.sbom-debs.tsv" "$OUTPUTDIR/.sbom-files.json"

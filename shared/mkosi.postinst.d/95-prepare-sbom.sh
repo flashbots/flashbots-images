@@ -9,10 +9,15 @@ stage="${OUTPUTDIR:?}/.sbom-root"
 mkdir -p "$stage/var/lib/dpkg" "$stage/etc" "$stage/usr/lib/sbom"
 cp "${BUILDROOT:?}/var/lib/dpkg/status" "$stage/var/lib/dpkg/status"
 cp -L "$BUILDROOT/etc/os-release" "$stage/etc/os-release"
-if [[ -d "$BUILDROOT/usr/share/doc" ]]; then
-  (cd "$BUILDROOT" && find usr/share/doc -maxdepth 2 -name copyright \
-    -exec cp --parents -t "$stage" {} +)
-fi
+# Copy notice contents so packages sharing copyright files through symlinks
+# have readable entries in the release archive.
+mkdir -p "$stage/usr/share/doc"
+(
+  cd "$BUILDROOT"
+  find -L usr/share/doc -mindepth 2 -maxdepth 2 -type f -name copyright \
+    -exec cp --parents --dereference -t "$stage" {} +
+  cp -RL usr/share/common-licenses "$stage/usr/share/"
+)
 
 #
 # - record the SHA-256 and URL of each installed .deb, one line per package:

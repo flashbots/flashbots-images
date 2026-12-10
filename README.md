@@ -14,6 +14,12 @@ infrastructure, along with any future TDX projects we implement.
 For more information about this repository, see
 [the Flashbots collective post](https://collective.flashbots.net/t/beyond-yocto-exploring-mkosi-for-tdx-images/4739).
 
+## License
+
+The project's original code and documentation are licensed under the [MIT
+License](LICENSE). See [Third-party notices](THIRD_PARTY_NOTICES.md) for bundled
+files and kernel patches under other terms, and for where to find image notices.
+
 ## 🌟 Features
 
 - **Reproducible Builds**: Deterministic image generation using Nix and frozen Debian snapshots
