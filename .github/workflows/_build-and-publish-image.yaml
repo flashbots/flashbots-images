@@ -127,6 +127,9 @@ jobs:
       - name: Build image
         env:
           DEV_IMAGE: ${{ inputs.dev-image }}
+          # Read-only token for flashbots/jit-router release assets (flashbox-jit
+          # only; other images ignore it). Passed to mkosi via Environment=.
+          JIT_ROUTER_GITHUB_TOKEN: ${{ secrets.JIT_ROUTER_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           umask 022

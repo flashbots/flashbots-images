@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euxo pipefail
+
+# NOTE: Due to a limitation in mkosi, all folders are owned by root by default
+# https://github.com/systemd/mkosi/issues/3065
+mkosi-chroot groupadd -r eth
+mkosi-chroot useradd -r -s /bin/false -G eth lighthouse
+mkosi-chroot useradd -r -s /bin/false -G eth reth
+mkosi-chroot useradd -r -s /bin/false jit-router
+
+# Production mode has no DNS: the hostnames jit-router connects to (for TLS)
+# are mapped statically. Keep in sync with /etc/bob/firewall-config.
+cat >> "$BUILDROOT/etc/hosts" <<'HOSTS'
+18.225.29.123 ozsa1m0lyp.us-east-2.aws.clickhouse.cloud
+104.20.45.219 api.bebop.xyz
+HOSTS
+
+mkosi-chroot systemctl add-wants minimal.target \
+    lighthouse.service \
+    reth.service \
+    jit-router-setup.service \
+    jit-router.service
+
+# No searcher on this box: jit-router and reth run on the measured host.
+# The container and the searcher input channels stay off.
+mkosi-chroot systemctl mask \
+    searcher-container.service \
+    input-only-proxy.service \
+    delay-pipe.service

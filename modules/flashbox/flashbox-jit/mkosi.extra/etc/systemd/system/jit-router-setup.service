@@ -1,0 +1,14 @@
+[Unit]
+Description=jit-router setup (fetch secrets from Vault, render /run/jit-router-secrets)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/jit-router-setup
+RemainAfterExit=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=minimal.target

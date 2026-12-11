@@ -248,8 +248,10 @@ move_to_production() {
         return 1
     fi
 
-    # Check the searcher-container-netns iptables rules are active first:
-    if ! check_searcher_namespace_rules; then
+    # Check the searcher-container-netns iptables rules are active first.
+    # Images without a searcher container set REQUIRE_SEARCHER_CONTAINER=false
+    # in their toggle-config.
+    if [ "${REQUIRE_SEARCHER_CONTAINER:-true}" = "true" ] && ! check_searcher_namespace_rules; then
         echo "Error: Required searcher-container-netns iptables rules not active!"
         return 1
     fi

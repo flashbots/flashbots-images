@@ -1,0 +1,62 @@
+#!/bin/bash
+set -eu -o pipefail
+
+# Boot-time setup for jit-router: fetch its secrets from Vault and write
+# /run/jit-router-secrets/secrets.env (tmpfs, never on disk).
+#
+# Vault secret <vault_kv_path>/jit-router/<suffix> holds:
+#   JIT_CH_PASSWORD  ClickHouse password for the decision rows
+#   BEBOP_API_KEY    Bebop RFQ API key (optional)
+#
+# Fail-safe: if Vault is unreachable or a value is missing, jit-router still
+# starts and routes; it just runs without decision rows (ClickHouse needs all
+# five JIT_CH_* or none) and without Bebop.
+
+OUT_DIR=/run/jit-router-secrets
+OUT=$OUT_DIR/secrets.env
+CLICKHOUSE_ENV=/etc/jit-router/clickhouse.env
+
+. /usr/lib/flashbox/platform.sh
+. /usr/lib/flashbox/vault.sh
+
+install -d -m 0750 -o root -g jit-router "$OUT_DIR"
+tmp=$(mktemp "$OUT_DIR/.secrets.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+
+# Rows are labelled with the VM name (JIT_BUILDER_NAME).
+vm=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
+    "http://metadata/computeMetadata/v1/instance/name") || vm=unknown
+echo "$vm" | grep -qE '^[a-z0-9-]+$' || vm=unknown
+echo "JIT_BUILDER_NAME=$vm" >> "$tmp"
+
+# A value goes into an env file: one line, no quotes or shell metacharacters.
+valid() { echo "$1" | grep -qE '^[A-Za-z0-9._~+/=-]{8,256}$'; }
+
+if ! is_gcp; then
+    echo "Not running on GCP: no Vault, jit-router runs without decision rows or Bebop"
+elif ! vault_login; then
+    echo "WARNING: Vault login failed: jit-router runs without decision rows or Bebop"
+elif ! data=$(vault_read jit-router); then
+    echo "WARNING: no jit-router secret in Vault: jit-router runs without decision rows or Bebop"
+else
+    ch_password=$(echo "$data" | jq -r '.JIT_CH_PASSWORD // empty')
+    if valid "$ch_password"; then
+        cat "$CLICKHOUSE_ENV" >> "$tmp"
+        echo "JIT_CH_PASSWORD=$ch_password" >> "$tmp"
+        echo "ClickHouse decision rows: on"
+    else
+        echo "WARNING: JIT_CH_PASSWORD missing or malformed: decision rows off"
+    fi
+    bebop_key=$(echo "$data" | jq -r '.BEBOP_API_KEY // empty')
+    if valid "$bebop_key"; then
+        echo "BEBOP_API_KEY=$bebop_key" >> "$tmp"
+        echo "Bebop API key: set"
+    else
+        echo "Bebop API key: not set"
+    fi
+fi
+
+chown root:jit-router "$tmp"
+chmod 0440 "$tmp"
+mv -f "$tmp" "$OUT"
+trap - EXIT

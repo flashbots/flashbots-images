@@ -66,7 +66,7 @@ int main(int argc, char *argv[]) {
     if (command == NULL) {
         // If there's no token at all (e.g., empty or whitespace-only string),
         // we print an error and quit.
-        fprintf(stderr, "No command provided. Valid commands are: toggle, status, logs, tail-the-logs, restart-lighthouse, reboot [force], initialize, input-cert\n");
+        fprintf(stderr, "No command provided. Valid commands are: toggle, status, logs, tail-the-logs, restart-lighthouse, restart-jit-router, reboot [force], initialize, input-cert\n");
         free(arg_copy); // free the memory
         return 1;       // return error code 1
     }
@@ -186,6 +186,15 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    // If command == "restart-jit-router", restart the jit-router systemd service (flashbox-jit)
+    else if (strcmp(command, "restart-jit-router") == 0) {
+        execl("/usr/bin/sudo", "sudo", "/usr/bin/systemctl", "restart", "jit-router", NULL);
+
+        perror("execl failed (restart-jit-router)");
+        free(arg_copy);
+        return 1;
+    }
+
     // If command == "reboot", reboot the host machine using graceful shutdown wrapper
     else if (strcmp(command, "reboot") == 0) {
         // Check if force flag is provided
@@ -211,7 +220,7 @@ int main(int argc, char *argv[]) {
     }
 
     // If we reach here, the command didn't match any of the valid commands
-    fprintf(stderr, "Invalid command. Valid commands are: toggle, status, logs, tail-the-logs, restart-lighthouse, reboot [force], initialize, input-cert\n");
+    fprintf(stderr, "Invalid command. Valid commands are: toggle, status, logs, tail-the-logs, restart-lighthouse, restart-jit-router, reboot [force], initialize, input-cert\n");
     free(arg_copy); // Clean up allocated memory
     return 1;       // Return error code 1
 }

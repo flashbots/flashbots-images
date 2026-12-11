@@ -1,29 +1,32 @@
 #!/bin/bash
-# Vault GCP auth + fetch of the Prometheus remote_write secret.
-# Sourced by flashbox-observability-setup.
+# Vault GCP auth and secret reads. Sourced by flashbox-observability-setup
+# (and by image-specific setup scripts such as jit-router-setup).
 #
-# vault_fetch logs in with the GCE instance-identity JWT, reads the shared
-# secret, and exports the four METRICS_FLASHBOTS_* vars. Each value is
-# format-checked before export; any failure returns non-zero and the caller
-# writes no config.
+# vault_login logs in with the GCE instance-identity JWT and keeps the token in
+# VAULT_ADDR_/VAULT_TOKEN_/VAULT_KV_/VAULT_SUFFIX_. vault_read NAME prints the
+# JSON data of <vault_kv_path>/NAME/<vault_kv_common_suffix>.
+#
+# vault_fetch reads the shared "node" secret and exports the four
+# METRICS_FLASHBOTS_* vars. Each value is format-checked before export; any
+# failure returns non-zero and the caller writes no config.
 
-vault_fetch() {
-    local addr mount role kv suffix jwt token data
+vault_login() {
+    local mount role jwt
 
     # curl --retry: this runs early in boot, so the metadata server and Vault
     # may not be reachable on the first try. Without retries a transient miss
     # would disable metrics until the next reboot.
 
     # 1. Bootstrap config from GCE instance metadata.
-    addr=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
+    VAULT_ADDR_=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
         "http://metadata/computeMetadata/v1/instance/attributes/vault_addr") || return 1
     mount=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
         "http://metadata/computeMetadata/v1/instance/attributes/vault_auth_mount_gcp") || return 1
     role=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
         "http://metadata/computeMetadata/v1/instance/attributes/vault_role") || return 1
-    kv=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
+    VAULT_KV_=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
         "http://metadata/computeMetadata/v1/instance/attributes/vault_kv_path") || return 1
-    suffix=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
+    VAULT_SUFFIX_=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
         "http://metadata/computeMetadata/v1/instance/attributes/vault_kv_common_suffix") || return 1
 
     # 2. Authenticate: GCE identity JWT -> Vault token.
@@ -31,13 +34,23 @@ vault_fetch() {
         --data-urlencode "audience=http://vault/${role}" \
         --data-urlencode "format=full" \
         "http://metadata/computeMetadata/v1/instance/service-accounts/default/identity") || return 1
-    token=$(curl -sf --retry 5 --retry-connrefused \
+    VAULT_TOKEN_=$(curl -sf --retry 5 --retry-connrefused \
         --data "$(printf '{"role":"%s","jwt":"%s"}' "$role" "$jwt")" \
-        "${addr}/v1/${mount}/login" | jq -re .auth.client_token) || return 1
+        "${VAULT_ADDR_}/v1/${mount}/login" | jq -re .auth.client_token) || return 1
+}
+
+vault_read() {
+    curl -sf --retry 5 --retry-connrefused --header "X-Vault-Token: ${VAULT_TOKEN_}" \
+        "${VAULT_ADDR_}/v1/${VAULT_KV_}/$1/${VAULT_SUFFIX_}" | jq -ce .data.data
+}
+
+vault_fetch() {
+    local data
+
+    vault_login || return 1
 
     # 3. Read the shared secret blob.
-    data=$(curl -sf --retry 5 --retry-connrefused --header "X-Vault-Token: ${token}" \
-        "${addr}/v1/${kv}/node/${suffix}" | jq -ce .data.data) || return 1
+    data=$(vault_read node) || return 1
 
     # 4. Extract each variable and validate it against its expected format.
     METRICS_FLASHBOTS_WORKSPACE=$(echo "$data" | jq -re .METRICS_FLASHBOTS_WORKSPACE) || return 1

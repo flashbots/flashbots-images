@@ -1,0 +1,101 @@
+# This script is sourced from the firewall script and contains image-specific rules
+# See also: modules/flashbox/common/mkosi.extra/usr/bin/init-firewall.sh
+#
+# JIT router box: no searcher. jit-router, reth and lighthouse run on the
+# measured host. Builders reach jit-router's gRPC port from allowlisted IPs, in
+# production mode only. Adding a builder means a new image.
+
+# Image-specific ports
+SSH_CONTROL_PORT=22
+SSH_REGISTER_PORT=8080
+ATTESTED_TLS_PROXY_PORT=8745
+JIT_ROUTER_GRPC_PORT=50051
+
+# Well-known ports
+DNS_PORT=53
+DNS_OVER_TLS_PORT=853
+HTTP_PORT=80
+HTTPS_PORT=443
+NTP_PORT=123
+NTP_NTS_PORT=4460
+CL_P2P_PORT=9000
+EL_P2P_PORT=30303
+
+# Builders allowed to ask for routes (comma-separated)
+BUILDER_ALLOWLIST="18.220.196.151"  # rbuilder-staging-03
+
+# pAMM quote feed: the regional BuilderNet builder's pamm-stream, through its
+# haproxy frontend (allowlists this box's IP on its side)
+PAMM_FEED_IPS="18.220.196.151"      # rbuilder-staging-03
+PAMM_FEED_PORT=8645
+
+# Production mode has no DNS, so these are addressed by IP; the hostnames
+# jit-router connects to (for TLS) are mapped in /etc/hosts (mkosi.postinst).
+# TODO: resolve at runtime once flashbots-images#216 lands; both sit behind
+# cloud load balancers whose IPs can change.
+CLICKHOUSE_IPS="18.225.29.123,18.218.245.169,18.216.18.121"  # ozsa1m0lyp.us-east-2.aws.clickhouse.cloud
+CLICKHOUSE_PORT=8443
+BEBOP_IPS="104.20.45.219,172.66.147.34"                      # api.bebop.xyz (Cloudflare)
+
+# Prometheus metrics proxy
+PROMETHEUS_PROXY_IP="10.88.0.100"
+
+###########################################################################
+# (1) ALWAYS_IN
+###########################################################################
+
+accept_dst_port $CHAIN_ALWAYS_IN tcp $SSH_CONTROL_PORT "SSH control port (operator commands)"
+accept_dst_port $CHAIN_ALWAYS_IN tcp $ATTESTED_TLS_PROXY_PORT "attested-tls-proxy"
+
+# Both clients run on the host and must follow the chain in every mode
+accept_dst_port $CHAIN_ALWAYS_IN tcp $CL_P2P_PORT "CL P2P (TCP)"
+accept_dst_port $CHAIN_ALWAYS_IN udp $CL_P2P_PORT "CL P2P (UDP)"
+accept_dst_port $CHAIN_ALWAYS_IN tcp $EL_P2P_PORT "EL P2P (TCP)"
+accept_dst_port $CHAIN_ALWAYS_IN udp $EL_P2P_PORT "EL P2P (UDP)"
+
+###########################################################################
+# (2) ALWAYS_OUT
+###########################################################################
+
+accept_dst_port $CHAIN_ALWAYS_OUT tcp $CL_P2P_PORT "CL P2P (TCP)"
+accept_dst_port $CHAIN_ALWAYS_OUT udp $CL_P2P_PORT "CL P2P (UDP)"
+accept_dst_port $CHAIN_ALWAYS_OUT tcp $EL_P2P_PORT "EL P2P (TCP)"
+accept_dst_port $CHAIN_ALWAYS_OUT udp $EL_P2P_PORT "EL P2P (UDP)"
+
+accept_dst_port $CHAIN_ALWAYS_OUT udp $NTP_PORT "NTP"
+accept_dst_port $CHAIN_ALWAYS_OUT tcp $NTP_NTS_PORT "NTP-NTS"
+
+accept_dst_ip_port $CHAIN_ALWAYS_OUT tcp $PROMETHEUS_PROXY_IP $HTTPS_PORT "Prometheus metrics proxy"
+
+# jit-router inputs and its decision rows
+accept_dst_ip_port $CHAIN_ALWAYS_OUT tcp $PAMM_FEED_IPS $PAMM_FEED_PORT "pAMM quote feed (BuilderNet pamm-stream)"
+accept_dst_ip_port $CHAIN_ALWAYS_OUT tcp $CLICKHOUSE_IPS $CLICKHOUSE_PORT "ClickHouse decision rows"
+accept_dst_ip_port $CHAIN_ALWAYS_OUT tcp $BEBOP_IPS $HTTPS_PORT "Bebop RFQ"
+
+###########################################################################
+# (3) MAINTENANCE_IN
+###########################################################################
+
+accept_dst_port $CHAIN_MAINTENANCE_IN tcp $SSH_REGISTER_PORT "SSH register service"
+
+###########################################################################
+# (4) MAINTENANCE_OUT
+###########################################################################
+
+accept_dst_port $CHAIN_MAINTENANCE_OUT udp $DNS_PORT "DNS (UDP)"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $DNS_PORT "DNS (TCP)"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $DNS_OVER_TLS_PORT "DNS-over-TLS"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $HTTP_PORT "HTTP"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $HTTPS_PORT "HTTPS (lighthouse checkpoint sync)"
+
+###########################################################################
+# (5) PRODUCTION_IN
+###########################################################################
+
+accept_src_ip_dst_port $CHAIN_PRODUCTION_IN tcp $BUILDER_ALLOWLIST $JIT_ROUTER_GRPC_PORT "jit-router gRPC (allowlisted builders)"
+
+###########################################################################
+# (6) PRODUCTION_OUT
+###########################################################################
+
+# None: jit-router's egress is in ALWAYS_OUT

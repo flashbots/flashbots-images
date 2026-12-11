@@ -1,0 +1,35 @@
+# Only flashbox:* series leave the box (remote_write filter). Everything here is
+# an aggregate: no token, pool, amount or order labels.
+groups:
+  - name: flashbox_jit_router
+    interval: 30s
+    rules:
+      - record: flashbox:jit_router_up
+        expr: up{job="jit-router"}
+
+      - record: flashbox:jit_ready
+        expr: max(jit_ready)
+
+      - record: flashbox:jit_build_info
+        expr: max by (version) (jit_build_info)
+
+      - record: flashbox:jit_route_requests:rate5m
+        expr: sum by (outcome) (rate(jit_route_requests_total[5m]))
+
+      - record: flashbox:jit_no_route:rate5m
+        expr: sum by (reason) (rate(jit_no_route_total[5m]))
+
+      - record: flashbox:jit_route_answer_seconds:p50_5m
+        expr: histogram_quantile(0.5, sum by (le) (rate(jit_route_answer_seconds_bucket[5m])))
+
+      - record: flashbox:jit_route_answer_seconds:p99_5m
+        expr: histogram_quantile(0.99, sum by (le) (rate(jit_route_answer_seconds_bucket[5m])))
+
+      - record: flashbox:jit_market_age_blocks
+        expr: max(jit_market_age_blocks)
+
+      - record: flashbox:jit_clickhouse_errors:rate5m
+        expr: sum(rate(jit_clickhouse_errors_total[5m]))
+
+      - record: flashbox:jit_clickhouse_lost_rows_total
+        expr: sum(jit_clickhouse_lost_rows_total)

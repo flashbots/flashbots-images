@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Release binaries for the JIT router box, each pinned by sha256. The pins are
+# part of the measured image: a new release means a new image and new
+# measurements.
+
+RETH_TAG="v2.12.1"
+RETH_TARBALL_SHA256="21ebe839da74fe03389a7b178f8d37cdd37c3cade5d4d0ede5e8d89cb49c179c"
+
+JIT_ROUTER_REPO="flashbots/jit-router"
+JIT_ROUTER_TAG="v0.15.0-rc.15"
+JIT_ROUTER_SHA256="a99345dc87cb0c19cf8d9bb43a4e65016eb17f3397d2935755fc7f0d00420a40"
+
+mkdir -p "$DESTDIR/usr/bin"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# reth (public release tarball)
+curl -sSfL --retry 5 \
+    "https://github.com/paradigmxyz/reth/releases/download/${RETH_TAG}/reth-${RETH_TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+    -o "$work/reth.tar.gz"
+printf '%s  %s\n' "$RETH_TARBALL_SHA256" "$work/reth.tar.gz" | sha256sum --check
+tar -xzf "$work/reth.tar.gz" -C "$work" reth
+install -m 755 "$work/reth" "$DESTDIR/usr/bin/reth"
+
+# jit-router (private release asset: resolve the asset id, then download it).
+# No xtrace here: the token must not reach the build log.
+if [[ -z "${JIT_ROUTER_GITHUB_TOKEN:-}" ]]; then
+    echo "JIT_ROUTER_GITHUB_TOKEN is not set: cannot fetch ${JIT_ROUTER_REPO} ${JIT_ROUTER_TAG}" >&2
+    exit 1
+fi
+curl -sSfL --retry 5 \
+    -H "Authorization: Bearer ${JIT_ROUTER_GITHUB_TOKEN}" \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${JIT_ROUTER_REPO}/releases/tags/${JIT_ROUTER_TAG}" \
+    -o "$work/release.json"
+asset_id=$(mkosi-chroot jq -r '.assets[] | select(.name == "jit-router") | .id' < "$work/release.json")
+[[ "$asset_id" =~ ^[0-9]+$ ]] || { echo "no jit-router asset in ${JIT_ROUTER_TAG}" >&2; exit 1; }
+curl -sSfL --retry 5 \
+    -H "Authorization: Bearer ${JIT_ROUTER_GITHUB_TOKEN}" \
+    -H "Accept: application/octet-stream" \
+    "https://api.github.com/repos/${JIT_ROUTER_REPO}/releases/assets/${asset_id}" \
+    -o "$work/jit-router"
+printf '%s  %s\n' "$JIT_ROUTER_SHA256" "$work/jit-router" | sha256sum --check
+install -m 755 "$work/jit-router" "$DESTDIR/usr/bin/jit-router"

@@ -1,0 +1,4 @@
+scrape_configs:
+  - job_name: 'jit-router'
+    static_configs:
+      - targets: ['127.0.0.1:8085']

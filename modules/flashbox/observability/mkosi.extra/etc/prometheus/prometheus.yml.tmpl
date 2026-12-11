@@ -9,6 +9,12 @@ global:
 # Recording rules for aggregated metrics
 rule_files:
   - /etc/prometheus/recording_rules.yml
+  # Image-specific rules (e.g. flashbox-jit)
+  - /etc/prometheus/rules.d/*.yml
+
+# Image-specific scrape jobs (e.g. flashbox-jit)
+scrape_config_files:
+  - /etc/prometheus/scrape.d/*.yml
 
 scrape_configs:
   # Node exporter on localhost

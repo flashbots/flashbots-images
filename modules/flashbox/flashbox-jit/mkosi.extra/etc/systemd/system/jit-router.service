@@ -1,0 +1,27 @@
+[Unit]
+Description=jit-router: JIT routes for allowlisted builders (gRPC :50051)
+Documentation=https://github.com/flashbots/jit-router/blob/main/README.md
+After=network-online.target persistent-mount.service reth.service jit-router-setup.service
+Wants=network-online.target reth.service
+Requires=persistent-mount.service jit-router-setup.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=jit-router
+Group=jit-router
+EnvironmentFile=/etc/jit-router/jit-router.env
+EnvironmentFile=/run/jit-router-secrets/secrets.env
+ExecStartPre=+/bin/install -d -m 0750 -o jit-router -g jit-router /persistent/jit-router
+ExecStart=/usr/bin/jit-router
+NoNewPrivileges=yes
+LimitNOFILE=65535
+Restart=on-failure
+RestartSec=5s
+RestartSteps=5
+RestartMaxDelaySec=1min
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=minimal.target

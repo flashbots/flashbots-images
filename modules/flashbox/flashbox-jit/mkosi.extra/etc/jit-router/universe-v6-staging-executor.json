@@ -1,0 +1,918 @@
+{
+  "schemaVersion": 1,
+  "version": 6,
+  "date": "2026-12-04",
+  "JITSettler": "0x96a875242618e50450f470646fff8980fc2d406b",
+  "Router": "0xe17f547b7e250ac8bc4ad9c2b64e8456059d4ee4",
+  "entries": [
+    {
+      "protocolId": 16,
+      "source": {
+        "protocol": "Uniswap V3",
+        "fork": null
+      },
+      "factory": "0x1f98431c8ad98523631ae4a59f267346ea31f984",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 32,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": null
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 33,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "StablePair hook"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x0000113dcf4add69999fad8f20f2b63f979bfcc0",
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 96,
+      "source": {
+        "protocol": "Curve",
+        "fork": "stableswap-ng"
+      },
+      "factory": "0x6a8cbed756804b16e05e741edabd5cb544ae21bf",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 97,
+      "source": {
+        "protocol": "Curve",
+        "fork": "3pool"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7",
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 97,
+      "source": {
+        "protocol": "Curve",
+        "fork": "stETH/ETH"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xdc24316b9ae028f1497c275eb9192a3ea0f67022",
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 101,
+      "source": {
+        "protocol": "Fluid",
+        "fork": "DEX T1"
+      },
+      "factory": "0x91716c4eda1fb55e84bf8b4c7085f84285c19085",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 104,
+      "source": {
+        "protocol": "Ekubo",
+        "fork": "v3"
+      },
+      "factory": "0x00000000000014aa86c5d3c41765bb24e11bd701",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 105,
+      "source": {
+        "protocol": "Ekubo",
+        "fork": "v1"
+      },
+      "factory": "0xe0e0e08a6a4b9dc7bd67bcb7aade5cf48157d444",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 224,
+      "source": {
+        "protocol": "Fermi",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xf6d5b2fefec7b420d9990b95790adfd3d4c4f977",
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 225,
+      "source": {
+        "protocol": "Tempest",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x00000003f1ec2379e79f58e12ec6c4f51ee92149",
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 226,
+      "source": {
+        "protocol": "Bebop",
+        "fork": "v2"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xb09aaa8933626d7e4c48d65dad2d77021cfbca9a",
+      "status": "active",
+      "effectiveFrom": null
+    },
+    {
+      "protocolId": 227,
+      "source": {
+        "protocol": "Metric",
+        "fork": "OMM v1"
+      },
+      "factory": "0x2a53833cc95548cf52c7b159110e22d3a9018f32",
+      "hook": null,
+      "venue": null,
+      "status": "active",
+      "effectiveFrom": 1796225760
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "ETH creator fee hook (ethcreatorfee-v2)"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x025a386eaa79f6067d29848fd05ccc71beab20cc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "ETH creator fee hook"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x35fe236ea82f7cf525c9719d7df8f49f94d720cc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "virtual LBP hook"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0xd53006d1e3110fd319a79aeec4c527a0d265e080",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "skim hook (spiralv2)"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x1725577dc9b1ee2d95db49c2193226471594aacc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "skim hook (zerohook)"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x9efd44ab09640d3473778a40e8b560babf1d80cc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "skim hook"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x0d62529346ac2c61f5c0582210d01214687bc0cc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "IMD launchpad hook"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x51768f5da32ba2008304cc81674da51acb802888",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "launch fee hook"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0xafed2c6e0d906520ca17143a8918ce6d54b128cc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 34,
+      "source": {
+        "protocol": "Uniswap V4",
+        "fork": "launch fee hook (launchhook-v2)"
+      },
+      "factory": "0x000000000004444c5dc75cb358380d2e3de08a90",
+      "hook": "0x322dcec4958c14e021a9f1cd49df11b9457968cc",
+      "venue": null,
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 98,
+      "source": {
+        "protocol": "Curve",
+        "fork": "cryptoswap legacy"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xd51a44d3fae010294c616388b506acda1bfaae46",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 99,
+      "source": {
+        "protocol": "Curve",
+        "fork": "tricrypto-ng"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x7f86bf177dd4f3494b841a37e810a34dd56c829b",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 100,
+      "source": {
+        "protocol": "Curve",
+        "fork": "twocrypto v3"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x4fdccb810f22578ad6700fc10a8c9b6c1df61852",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 100,
+      "source": {
+        "protocol": "Curve",
+        "fork": "twocrypto v3"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x83f24023d15d835a213df24fd309c47dab5beb32",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 100,
+      "source": {
+        "protocol": "Curve",
+        "fork": "twocrypto v3"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xd9ff8396554a0d18b2cfbec53e1979b7ecce8373",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 102,
+      "source": {
+        "protocol": "Curve",
+        "fork": "stableswap (curve-factory-v1)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xa4c567c662349bec3d0fb94c4e7f85ba95e208e4",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 102,
+      "source": {
+        "protocol": "Curve",
+        "fork": "stableswap"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x4dece678ceceb27446b35c672dc7d61f30bad69e",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 102,
+      "source": {
+        "protocol": "Lista",
+        "fork": "stableswap"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x35c9a4dae1ff05788f24b5b32721d89340cbb636",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 103,
+      "source": {
+        "protocol": "Saddle",
+        "fork": "(synapse-swapflashloan)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x1116898dda4015ed8ddefb84b6e8bc24528af2d8",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 106,
+      "source": {
+        "protocol": "Uniswap V2",
+        "fork": "(cro-defi-swap-v2)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x3aa370aacf4cb08c7e1e7aa8e8ff9418d73c7e0f",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 106,
+      "source": {
+        "protocol": "Uniswap V2",
+        "fork": "(bamboo-defi-v2)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x49a0020cd959fb44d21849da7b808cd349e4325a",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 106,
+      "source": {
+        "protocol": "Uniswap V2",
+        "fork": "(luaswap-v2)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x627846f6131a4631ddf6bb53bd682ccf51f623b3",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 110,
+      "source": {
+        "protocol": "Balancer V2",
+        "fork": "weighted (weighted-2tokens)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x0b09dea16768f0799065c475be02919503cb2a35",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 110,
+      "source": {
+        "protocol": "Balancer V2",
+        "fork": "weighted"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x3de27efa2f1aa663ae5d458857e731c129069f29",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 110,
+      "source": {
+        "protocol": "Balancer V2",
+        "fork": "weighted (weighted-2tokens)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x5c6ee304399dbdb9c8ef030ab642b10820db8f56",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 111,
+      "source": {
+        "protocol": "Balancer V2",
+        "fork": "stable"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x06df3b2bbb68adc8b0e302443692037ed9f91b42",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 112,
+      "source": {
+        "protocol": "Gyroscope",
+        "fork": "E-CLP (eclp-legacy)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x99e7b15df044e1b62e2e1774fd4469d54d9409ac",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 113,
+      "source": {
+        "protocol": "Balancer V1",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xe867be952ee17d2d294f2de62b13b9f4af521e9a",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 113,
+      "source": {
+        "protocol": "Balancer V1",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x59a19d8c652fa0284f44113d0ff9aba70bd46fb4",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 114,
+      "source": {
+        "protocol": "Balancer V3",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x85b2b559bc2d21104c4defdd6efca8a20343361d",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 115,
+      "source": {
+        "protocol": "Balancer V3",
+        "fork": "ERC-4626 buffer"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x0bfc9d54fc184518a81162f8fb99c2eaca081202",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 115,
+      "source": {
+        "protocol": "Balancer V3",
+        "fork": "ERC-4626 buffer"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x7bc3485026ac48b6cf9baf0a377477fff5703af8",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 115,
+      "source": {
+        "protocol": "Balancer V3",
+        "fork": "ERC-4626 buffer"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xc71ea051a5f82c67adcf634c36ffe6334793d24c",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 115,
+      "source": {
+        "protocol": "Balancer V3",
+        "fork": "ERC-4626 buffer"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xd4fa2d31b7968e448877f69a96de69f5de8cd23e",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 120,
+      "source": {
+        "protocol": "DODO V2",
+        "fork": "DPP"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x02a026a460f5270692fc1c4ef6c339c90f2f9a39",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 120,
+      "source": {
+        "protocol": "DODO V2",
+        "fork": "DPP"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xe70ccb8751375b5eecaaeec5501ceea6f55a70f0",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 120,
+      "source": {
+        "protocol": "DODO V2",
+        "fork": "DSP"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x3058ef90929cb8180174d74c507176cca6835d73",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 120,
+      "source": {
+        "protocol": "DODO V2",
+        "fork": "DSP"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xd5ee2d4a8f87709f8f001e8838a70c65fa74575d",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 120,
+      "source": {
+        "protocol": "DODO V2",
+        "fork": "DVM"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x024617bd31fa2298d5def5412d0386838a855191",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 120,
+      "source": {
+        "protocol": "DODO V2",
+        "fork": "DVM"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x1cef61dfb750d7c75ea2f0ac1e6d1a5ff0935cb9",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 122,
+      "source": {
+        "protocol": "Fraxswap",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x31351bf3fba544863fbff44ddc27ba880916a199",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 123,
+      "source": {
+        "protocol": "EulerSwap",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x0bf9244f5f50d79497f58564ee3ab77ef38e28a8",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 124,
+      "source": {
+        "protocol": "Algebra Integral",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xde758db54c1b4a87b06b34b30ef0a710dc35388f",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 124,
+      "source": {
+        "protocol": "Algebra Integral",
+        "fork": null
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x2beb35e78c9427899353c41c96bcc96c5647ec63",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 124,
+      "source": {
+        "protocol": "Algebra Integral",
+        "fork": "(cypher)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x915fd34cadd63907b51eb64dddc2eadd114a0bed",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 125,
+      "source": {
+        "protocol": "Uniswap V3",
+        "fork": "(pancake-v3)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x6ca298d2983ab03aa1da7679389d955a4efee15c",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 125,
+      "source": {
+        "protocol": "Uniswap V3",
+        "fork": "(lif3-v3)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xb5761dbce0b6dad590c46b6e95839d60f0b888e8",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 130,
+      "source": {
+        "protocol": "Maker",
+        "fork": "LitePSM"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xf6e72db5454dd049d0788e411b06cfaf16853042",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 131,
+      "source": {
+        "protocol": "Origin",
+        "fork": "ARM"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x68025a4615407993a680102b08a23a61d11c657c",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 131,
+      "source": {
+        "protocol": "Origin",
+        "fork": "ARM"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x85b78aca6deae198fbf201c82daf6ca21942acc6",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 131,
+      "source": {
+        "protocol": "Origin",
+        "fork": "ARM"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x9e3a7026e5767f2d7ff5e83b0ed011005f45a170",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 132,
+      "source": {
+        "protocol": "Bancor",
+        "fork": "V2.1"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xe331821bc94187c2649e932810a60204699d45cb",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 132,
+      "source": {
+        "protocol": "Bancor",
+        "fork": "V2.1"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x23d1b2755d6c243dfa9dd06624f1686b9c9e13eb",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 133,
+      "source": {
+        "protocol": "Bancor",
+        "fork": "V3 PoolCollection"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0xde1b3ccfc45e3f5bff7f43516f2cd43364d883e4",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 134,
+      "source": {
+        "protocol": "Pendle",
+        "fork": "V2 market (pendle-v3-legacy)"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x34280882267ffa6383b363e278b027be083bbe3b",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    },
+    {
+      "protocolId": 134,
+      "source": {
+        "protocol": "Pendle",
+        "fork": "V2 market"
+      },
+      "factory": null,
+      "hook": null,
+      "venue": "0x13285bcbc27f92b47b4edb99d744c07b48c977c0",
+      "status": "shadow",
+      "effectiveFrom": 1796731200
+    }
+  ],
+  "tokens": [
+    {
+      "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "symbol": "ETH",
+      "decimals": 18
+    },
+    {
+      "address": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "symbol": "WETH",
+      "decimals": 18
+    },
+    {
+      "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "symbol": "USDC",
+      "decimals": 6
+    },
+    {
+      "address": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+      "symbol": "USDT",
+      "decimals": 6
+    },
+    {
+      "address": "0x6b175474e89094c44da98b954eedeac495271d0f",
+      "symbol": "DAI",
+      "decimals": 18
+    },
+    {
+      "address": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+      "symbol": "WBTC",
+      "decimals": 8
+    },
+    {
+      "address": "0x4c9edd5852cd905f086c759e8383e09bff1e68b3",
+      "symbol": "USDe",
+      "decimals": 18
+    },
+    {
+      "address": "0x9d39a5de30e57443bff2a8307a4256c8797a3497",
+      "symbol": "sUSDe",
+      "decimals": 18
+    },
+    {
+      "address": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+      "symbol": "USDS",
+      "decimals": 18
+    },
+    {
+      "address": "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",
+      "symbol": "sUSDS",
+      "decimals": 18
+    },
+    {
+      "address": "0x6c3ea9036406852006290770bedfcaba0e23a0e8",
+      "symbol": "PYUSD",
+      "decimals": 6
+    },
+    {
+      "address": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
+      "symbol": "cbBTC",
+      "decimals": 8
+    },
+    {
+      "address": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+      "symbol": "wstETH",
+      "decimals": 18
+    },
+    {
+      "address": "0xae7ab96520de3a18e5e111b5eaab095312d7fe84",
+      "symbol": "stETH",
+      "decimals": 18
+    },
+    {
+      "address": "0xcd5fe23c85820f7b72d0926fc9b05b43e359b7ee",
+      "symbol": "weETH",
+      "decimals": 18
+    },
+    {
+      "address": "0x8292bb45bf1ee4d140127049757c2e0ff06317ed",
+      "symbol": "RLUSD",
+      "decimals": 18
+    },
+    {
+      "address": "0xe343167631d89b6ffc58b88d6b7fb0228795491d",
+      "symbol": "USDG",
+      "decimals": 6
+    },
+    {
+      "address": "0x68749665ff8d2d112fa859aa293f07a622782f38",
+      "symbol": "XAUt",
+      "decimals": 6
+    }
+  ],
+  "contentHash": "0xc063fdfa41ab0e629e962dcfee3b3df12436eb8bc2a8ebc4c46ba485fca14f16"
+}

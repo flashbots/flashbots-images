@@ -1,0 +1,21 @@
+#!/bin/bash
+# JIT router box toggle configuration
+# Sourced by the common toggle script.
+
+IMAGE_TYPE="flashbox-jit"
+
+# No searcher container on this image: jit-router runs on the host.
+REQUIRE_SEARCHER_CONTAINER=false
+
+# Builder route traffic is inbound; there are no production-only outbound
+# endpoints to cut when leaving production.
+PRODUCTION_ENDPOINTS=()
+
+# Maintenance ports (format: "protocol:port:description")
+MAINTENANCE_ENDPOINTS=(
+    "tcp:53:DNS"
+    "udp:53:DNS"
+    "tcp:853:DNS-over-TLS"
+    "tcp:80:HTTP"
+    "tcp:443:HTTPS"
+)
