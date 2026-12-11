@@ -1,12 +1,12 @@
 # GitHub Actions workflow for building mkosi images using Nix.
 #
 # Triggers on:
-# - Pushes to main branch: Builds all images (currently only flashbox-l1) in parallel
+# - Pushes to main branch: Builds all images (flashbox-l1, flashbox-jit) in parallel
 #
 # - Manual dispatch: Allows specifying:
 #   - Branch to build from (default: main)
 #   - Images to build (default: flashbox-l1)
-#     - "all" → builds every image in VALID_IMAGES (currently only flashbox-l1)
+#     - "all" → builds every image in VALID_IMAGES (flashbox-l1, flashbox-jit)
 #     - "flashbox-l1" → builds only flashbox-l1
 #   - Reproducibility test (default: false)
 #     - Adds a second build on a separate runner and compares SHA256 hashes
@@ -52,7 +52,7 @@ jobs:
             import os
             import sys
 
-            VALID_IMAGES = ["flashbox-l1"]
+            VALID_IMAGES = ["flashbox-l1", "flashbox-jit"]
 
             event = os.environ["EVENT_NAME"]
             requested = os.environ.get("INPUT_IMAGES", "all").strip()
