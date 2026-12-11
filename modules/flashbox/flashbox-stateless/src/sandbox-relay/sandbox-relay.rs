@@ -3,29 +3,28 @@ use http_body_util::{combinators::BoxBody, BodyExt, Empty};
 use hyper::{
     body::Incoming,
     header::{HeaderMap, HeaderName, HeaderValue},
-    Method, Request, Response, Uri,
+    Method, Request, Response, Uri, Version,
 };
-use hyper_util::rt::TokioIo;
-use std::cell::RefCell;
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use std::convert::Infallible;
+use std::fs;
 use std::future::{poll_fn, Future};
-use std::io::{self, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::process::Stdio;
-use std::sync::Arc;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
-use std::{fs, thread};
-use tokio::process::Command;
-use tokio::sync::Semaphore;
-use tokio::time::Sleep;
+use tokio::io::AsyncWriteExt;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const DIR: &str = "/run/flashbox/sandboxes";
 const IMAGE: &str = "/run/flashbox/image";
 const LOGS: &str = "/run/flashbox/logs";
+const MAX_STREAMS: u32 = 16;
+const STREAM_WINDOW: u32 = 128 << 10;
 
 // Pin socket file to prevent attacks by symlinking
 async fn connect_socket(path: &Path) -> io::Result<tokio::net::UnixStream> {
@@ -86,18 +85,19 @@ fn crun() -> Command {
 }
 
 fn run(c: &mut Command) -> io::Result<()> {
-    if c.as_std_mut().status()?.success() {
+    if c.status()?.success() {
         Ok(())
     } else {
         Err(io::Error::other(format!("{c:?} failed")))
     }
 }
 
-async fn start(c: &mut Command) -> io::Result<()> {
-    if c.kill_on_drop(true).status().await?.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!("{c:?} failed")))
+struct SandboxGuard(Option<Sandbox>);
+
+impl Drop for SandboxGuard {
+    fn drop(&mut self) {
+        let sandbox = self.0.take();
+        tokio::task::spawn_blocking(move || drop(sandbox));
     }
 }
 
@@ -106,21 +106,34 @@ struct Sandbox {
     dir: PathBuf,
     mounted: bool,
     started: bool,
+    _slot: OwnedSemaphorePermit,
 }
 
 impl Sandbox {
-    async fn spawn(cgroup: &str) -> io::Result<Sandbox> {
+    fn spawn(
+        cgroup: &str,
+        expires: Instant,
+        slot: OwnedSemaphorePermit,
+    ) -> io::Result<SandboxGuard> {
+        let check_deadline = || {
+            (Instant::now() < expires)
+                .then_some(())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "deadline"))
+        };
+        check_deadline()?;
         let name = fs::read_to_string("/proc/sys/kernel/random/uuid")?
             .trim()
             .to_owned();
         let dir = PathBuf::from(DIR).join(&name);
         fs::create_dir_all(dir.join("flashbox"))?;
-        let mut sb = Sandbox {
+        let mut guard = SandboxGuard(Some(Sandbox {
             name,
             dir,
             mounted: false,
             started: false,
-        };
+            _slot: slot,
+        }));
+        let sb = guard.0.as_mut().unwrap();
         fs::create_dir(sb.dir.join("rootfs"))?;
         let log = fs::File::options()
             .create_new(true)
@@ -133,12 +146,13 @@ impl Sandbox {
             sb.dir.join("config.json"),
             config.replace("@CGROUP@", &format!("{cgroup}/{}", sb.name)),
         )?;
-        sb.mounted = true;
         let mut c = Command::new("mount");
         c.args(["-t", "overlay", "overlay", "-o"])
             .arg(format!("lowerdir={IMAGE}/rootfs:{IMAGE}/empty"))
             .arg(sb.dir.join("rootfs"));
-        start(&mut c).await?;
+        run(&mut c)?;
+        sb.mounted = true;
+        check_deadline()?;
         sb.started = true;
         c = crun();
         c.args(["run", "-d", "--bundle"])
@@ -146,8 +160,8 @@ impl Sandbox {
             .arg(&sb.name)
             .stdout(log.try_clone()?)
             .stderr(log);
-        start(&mut c).await?;
-        Ok(sb)
+        run(&mut c)?;
+        Ok(guard)
     }
 
     async fn connect(&self) -> io::Result<tokio::net::UnixStream> {
@@ -263,37 +277,47 @@ fn budget(h: &HeaderMap, max: Duration) -> Result<Duration, u16> {
 }
 
 async fn relay(
-    cfg: &Cfg,
-    cgroup: &str,
-    started: Instant,
-    deadline: &RefCell<Pin<Box<Sleep>>>,
+    cgroup: Arc<String>,
+    slots: Arc<Semaphore>,
+    expires: Result<Instant, u16>,
     mut req: Request<Incoming>,
 ) -> Result<Response<HttpBody>, u16> {
-    if req.method() == Method::CONNECT || req.headers().contains_key("upgrade") {
-        return Err(400);
-    }
-    let expires = started + budget(req.headers(), cfg.request_timeout)?;
-    deadline.borrow_mut().as_mut().reset(expires.into());
+    let expires = expires?;
     if Instant::now() >= expires {
         return Err(504);
     }
+    if req.method() == Method::CONNECT || req.headers().contains_key("upgrade") {
+        return Err(400);
+    }
     let relay_started = Instant::now();
+    let slot = if req.version() == Version::HTTP_2 {
+        tokio::time::timeout_at(expires.into(), slots.acquire_owned())
+            .await
+            .map_err(|_| 504u16)?
+            .map_err(|_| 503u16)?
+    } else {
+        slots.try_acquire_owned().map_err(|_| 503u16)?
+    };
     let mut name = None;
     let result = tokio::time::timeout_at(expires.into(), async {
-        let sb = Sandbox::spawn(cgroup).await?;
-        name = Some(sb.name.clone());
-        let up = sb.connect().await?;
+        let guard = tokio::task::spawn_blocking(move || Sandbox::spawn(&cgroup, expires, slot))
+            .await
+            .map_err(io::Error::other)??;
+        let sandbox = guard.0.as_ref().unwrap();
+        name = Some(sandbox.name.clone());
+        let up = sandbox.connect().await?;
         let (mut sender, conn) = hyper::client::conn::http1::Builder::new()
             .max_buf_size(64 << 10)
             .handshake(TokioIo::new(up))
             .await
             .map_err(io::Error::other)?;
         tokio::spawn(async move {
-            let _ = conn.await;
-            tokio::task::spawn_blocking(move || drop(sb));
+            let _ = tokio::time::timeout_at(expires.into(), conn).await;
+            drop(guard);
         });
         let parts = std::mem::take(req.uri_mut()).into_parts();
         *req.uri_mut() = parts.path_and_query.map_or_else(Uri::default, Uri::from);
+        *req.version_mut() = Version::HTTP_11;
         let h = req.headers_mut();
         clean_headers(h);
         h.insert("connection", HeaderValue::from_static("close"));
@@ -310,6 +334,7 @@ async fn relay(
     .await;
     let mut resp = match result {
         Ok(Ok(r)) => r,
+        Ok(Err(e)) if e.kind() == io::ErrorKind::TimedOut => error(504),
         Ok(Err(e)) => {
             eprintln!("sandbox: {e}");
             error(502)
@@ -325,57 +350,75 @@ async fn relay(
     Ok(resp)
 }
 
-fn handle(cfg: &Cfg, cgroup: &str, client: TcpStream, started: Instant) -> io::Result<()> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    client.set_nonblocking(true)?;
-    rt.block_on(async {
-        let client = TokioIo::new(tokio::net::TcpStream::from_std(client)?);
-        let deadline = RefCell::new(Box::pin(tokio::time::sleep_until(
-            (started + cfg.request_timeout).into(),
-        )));
-        let service = hyper::service::service_fn(|req| async {
-            Ok::<_, Infallible>(
-                relay(cfg, cgroup, started, &deadline, req)
-                    .await
-                    .unwrap_or_else(error),
-            )
-        });
-        let mut http = hyper::server::conn::http1::Builder::new();
-        http.keep_alive(false).max_buf_size(64 << 10);
-        tokio::select! {
-            biased;
-            r = http.serve_connection(client, service) => r.map_err(io::Error::other),
-            _ = poll_fn(|cx| deadline.borrow_mut().as_mut().poll(cx)) => {
-                Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"))
+async fn handle(
+    request_timeout: Duration,
+    cgroup: Arc<String>,
+    slots: Arc<Semaphore>,
+    client: TcpStream,
+    started: Instant,
+) -> io::Result<()> {
+    let deadline = Mutex::new(Box::pin(tokio::time::sleep_until(
+        (started + request_timeout).into(),
+    )));
+    let service = hyper::service::service_fn(|req: Request<Incoming>| {
+        let (cgroup, slots) = (cgroup.clone(), slots.clone());
+        let expires = budget(req.headers(), request_timeout).map(|budget| {
+            if req.version() == Version::HTTP_2 {
+                Instant::now() + budget
+            } else {
+                let expires = started + budget;
+                deadline.lock().unwrap().as_mut().reset(expires.into());
+                expires
             }
+        });
+        async move {
+            let response = relay(cgroup, slots, expires, req).await;
+            Ok::<_, Infallible>(response.unwrap_or_else(error))
         }
-    })
+    });
+    let mut http = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+    http.http1().keep_alive(false).max_buf_size(64 << 10);
+    http.http2()
+        .max_concurrent_streams(MAX_STREAMS)
+        .initial_stream_window_size(STREAM_WINDOW)
+        .initial_connection_window_size(MAX_STREAMS * STREAM_WINDOW);
+    tokio::select! {
+        biased;
+        r = http.serve_connection(TokioIo::new(client), service) => r.map_err(io::Error::other),
+        _ = poll_fn(|cx| deadline.lock().unwrap().as_mut().poll(cx)) => {
+            Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"))
+        }
+    }
 }
 
-fn main() {
-    let cfg = Arc::new(cfg());
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let cfg = cfg();
     let cgroup = Arc::new(delegate_cgroup().expect("delegate cgroup"));
     fs::metadata(format!("{IMAGE}/config.json")).expect("no image deployed");
     let slots = Arc::new(Semaphore::new(cfg.max_active));
-    let listener = TcpListener::bind(&cfg.listen).expect("bind");
+    let connections = Arc::new(Semaphore::new(cfg.max_active.saturating_mul(2)));
+    let listener = TcpListener::bind(&cfg.listen).await.expect("bind");
     eprintln!(
         "listening on {} max-active={}",
         listener.local_addr().unwrap(),
         cfg.max_active
     );
-    for mut client in listener.incoming().flatten() {
-        let started = Instant::now();
-        let Ok(slot) = slots.clone().try_acquire_owned() else {
-            let _ = client.set_write_timeout(Some(Duration::from_millis(100)));
-            let _ = client.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    loop {
+        let Ok((mut client, _)) = listener.accept().await else {
             continue;
         };
-        let (cfg, cgroup) = (cfg.clone(), cgroup.clone());
-        thread::spawn(move || {
-            let _slot = slot;
-            if let Err(e) = handle(&cfg, &cgroup, client, started) {
+        let started = Instant::now();
+        let Ok(connection) = connections.clone().try_acquire_owned() else {
+            let _ = tokio::time::timeout(Duration::from_millis(100), client.write_all(
+                b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )).await;
+            continue;
+        };
+        let (cgroup, slots) = (cgroup.clone(), slots.clone());
+        tokio::spawn(async move {
+            let _connection = connection;
+            if let Err(e) = handle(cfg.request_timeout, cgroup, slots, client, started).await {
                 eprintln!("request: {e}");
             }
         });
