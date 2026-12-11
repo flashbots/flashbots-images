@@ -23,13 +23,19 @@ Nothing in `flashbox/common` or `flashbox-l1` changes.
 
 Compared with flashbox-l1, it adds the router's gRPC port and the pamm-stream feed. It drops the searcher input channels, the Flashbots bundle and tx-stream endpoints, and the BuilderNet bundle endpoints.
 
-## Decision rows
+## Decision rows and metrics
 
-The router writes one JSON line per `Route` call to `/var/log/searcher/bob.log`. `delay-pipe` releases each line after 300 s, and jit-probe-sink reads them off the box with `searchersh tail-the-logs`. No ClickHouse credential is on the box.
+The router writes two kinds of JSON line to `/var/log/searcher/bob.log`:
+
+- one line per `Route` call;
+- a snapshot of its Prometheus metrics every 15 s.
+
+`delay-pipe` releases each line after 300 s. Off the box, jit-probe-sink reads them with `searchersh tail-the-logs`. It inserts the rows into ClickHouse and serves the metrics snapshots for Prometheus to scrape, with their original timestamps.
+
+No credential is on the box, and nothing is added to the observability module.
 
 ## Open
 
 - **Builder allowlist and pamm-stream IPs** per region. The current values are staging's.
-- **Inbound flows after leaving production.** Builder connections to `50051` are not killed when the box leaves production. `toggle` kills flows by destination IP, and for inbound flows the destination is the box.
+- **Inbound flows after leaving production (blocks release).** Builder connections to `50051` are not killed when the box leaves production. `toggle` kills flows by destination IP, and for inbound flows the destination is the box.
 - **Source IP.** The router names builders by peer IP, so the published port must keep the client address.
-- **Router health.** Whether the observability module should scrape the router's metrics into 10-minute yes/no series.
