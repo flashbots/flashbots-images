@@ -31,7 +31,7 @@ vm=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
 echo "JIT_BUILDER_NAME=$vm" >> "$tmp"
 
 # A value goes into an env file: one line, no quotes or shell metacharacters.
-valid() { [[ "$1" =~ ^[A-Za-z0-9._~+/=-]{8,256}$ ]]; }
+valid() { [[ "$1" =~ ^[A-Za-z0-9._~+/=-]{8,255}$ ]]; }
 
 if ! is_gcp; then
     echo "Not running on GCP: no Vault, jit-router runs without decision rows or Bebop"
