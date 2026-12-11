@@ -26,11 +26,12 @@ trap 'rm -f "$tmp"' EXIT
 # Rows are labelled with the VM name (JIT_BUILDER_NAME).
 vm=$(curl -sf --retry 5 --retry-connrefused --header "Metadata-Flavor: Google" \
     "http://metadata/computeMetadata/v1/instance/name") || vm=unknown
-echo "$vm" | grep -qE '^[a-z0-9-]+$' || vm=unknown
+# [[ =~ ]] matches the whole string: a value with a newline cannot pass.
+[[ "$vm" =~ ^[a-z0-9-]{1,63}$ ]] || vm=unknown
 echo "JIT_BUILDER_NAME=$vm" >> "$tmp"
 
 # A value goes into an env file: one line, no quotes or shell metacharacters.
-valid() { echo "$1" | grep -qE '^[A-Za-z0-9._~+/=-]{8,256}$'; }
+valid() { [[ "$1" =~ ^[A-Za-z0-9._~+/=-]{8,256}$ ]]; }
 
 if ! is_gcp; then
     echo "Not running on GCP: no Vault, jit-router runs without decision rows or Bebop"
