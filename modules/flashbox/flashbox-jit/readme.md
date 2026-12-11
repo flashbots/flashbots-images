@@ -36,6 +36,6 @@ No credential is on the box, and nothing is added to the observability module.
 
 ## Open
 
-- **Builder allowlist and pamm-stream IPs** per region. The current values are staging's.
+- **Outside builders' IPs.** `firewall-config` holds per-region sets: BuilderNet nodes from DNS, plus staging-03. Titan, Eureka and Quasar egress IPs are still to come. One image serves all three regions, so it accepts the union of the sets.
 - **Inbound flows after leaving production (blocks release).** Builder connections to `50051` are not killed when the box leaves production. `toggle` kills flows by destination IP, and for inbound flows the destination is the box.
 - **Source IP.** The router names builders by peer IP, so the published port must keep the client address.

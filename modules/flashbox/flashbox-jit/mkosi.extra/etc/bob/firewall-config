@@ -25,13 +25,41 @@ NTP_NTS_PORT=4460
 CL_P2P_PORT=9000
 EL_P2P_PORT=30303
 
-# Builders allowed to call jit-router (comma list).
-# TODO: production list per region. Staging: rbuilder-staging-03.
-BUILDER_ALLOWLIST="18.220.196.151"
+# Builders allowed to call jit-router, and BuilderNet pamm-stream feeds, per region.
+# BuilderNet nodes serve the pamm feed (haproxy :8645) on the same public IP they
+# call from. Addresses from DNS (<host>.nodes.buildernet.org), 2026-12-11.
+#
+# Outside builders (Titan, Eureka, Quasar) are added per region once they send
+# their egress IPs. RFC router#337: US Titan, Eureka, Quasar; EU Titan, Quasar;
+# Asia Titan.
 
-# BuilderNet pamm-stream (haproxy) feeding pAMM quotes to the router (comma list).
-# TODO: production BuilderNet feed per region. Staging: rbuilder-staging-03.
-PAMM_FEED_IPS="18.220.196.151"
+# US (box next to us-east)
+BUILDERNET_US="200.225.47.181,200.225.47.183"  # fb-om-use1-00, fb-om-use1-01
+STAGING_US="18.220.196.151"                     # rbuilder-staging-03
+OUTSIDE_US=""                                   # TODO: Titan, Eureka, Quasar
+
+# EU (box next to eu-west)
+BUILDERNET_EU="198.203.202.53,198.203.202.55"  # fb-om-euw1-00, fb-om-euw1-01
+OUTSIDE_EU=""                                   # TODO: Titan, Quasar
+
+# Asia (box next to asia-northeast)
+BUILDERNET_AP="35.213.87.102,35.213.62.127"    # fb-gcp-ane1-00, fb-gcp-ane1-01
+OUTSIDE_AP=""                                   # TODO: Titan
+
+# One image for all three regions, so one measurement: every box accepts every
+# region's builders and may read every region's BuilderNet feed. The router's
+# config picks the regional feed. Per-region images would narrow this, at the
+# cost of three measurements.
+# POSIX sh (sourced by init-firewall.sh): join non-empty comma lists.
+join_ips() {
+    _out=""
+    for _set in "$@"; do
+        [ -n "$_set" ] && _out="${_out:+$_out,}$_set"
+    done
+    echo "$_out"
+}
+BUILDER_ALLOWLIST=$(join_ips "$BUILDERNET_US" "$STAGING_US" "$OUTSIDE_US" "$BUILDERNET_EU" "$OUTSIDE_EU" "$BUILDERNET_AP" "$OUTSIDE_AP")
+PAMM_FEED_IPS=$(join_ips "$BUILDERNET_US" "$STAGING_US" "$BUILDERNET_EU" "$BUILDERNET_AP")
 
 # Prometheus metrics proxy
 PROMETHEUS_PROXY_IP="10.88.0.100"
