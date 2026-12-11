@@ -225,3 +225,30 @@ fi
 # Copy to PACKAGEDIR for mkosi VolatilePackages installation
 cp "${cached_deb}" "${PACKAGEDIR}/"
 echo "Kernel .deb copied to PACKAGEDIR"
+
+#
+# SBOM (95-prepare-sbom.sh): the kernel source, by repository and commit like
+# the packages of make_git_package.sh, with the .deb under it (owners), and the
+# license of both. syft finds no license in the .deb: bindeb-pkg writes its
+# copyright file as free text, not DEP-5, so read the license from that text
+# and stop if it is not one we know
+#
+deb_package=$(dpkg-deb -f "${cached_deb}" Package)
+deb_version=$(dpkg-deb -f "${cached_deb}" Version)
+deb_copyright=$(dpkg-deb --fsys-tarfile "${cached_deb}" | tar -xO "./usr/share/doc/${deb_package}/copyright" | tr -s '[:space:]' ' ')
+case "$deb_copyright" in
+    *"under the terms of the GNU General Public License as published by the Free Software Foundation; version 2 dated June, 1991."*)
+        license=GPL-2.0-only ;;
+    *)
+        echo "ERROR: unknown license in /usr/share/doc/${deb_package}/copyright of $(basename "${cached_deb}")" >&2
+        exit 1 ;;
+esac
+repository=${KERNEL_REPO#*://*/}
+source_purl="pkg:generic/${repository%/*}/linux@${deb_version%-*}"
+vcs_url=$(printf 'git+%s@%s' "$KERNEL_REPO" "$KERNEL_GIT_SHA" | jq -sRr @uri)
+mkdir -p "${ARTIFACTDIR:?}/sbom" "$ARTIFACTDIR/licenses" "$ARTIFACTDIR/owners"
+printf '%s?arch=%s&vcs_url=%s\n' "$source_purl" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" > "$ARTIFACTDIR/sbom/kernel.sbom"
+jq -n --arg deb "pkg:deb/$deb_package@$deb_version" --arg src "$source_purl" '{($deb): $src}' \
+    > "$ARTIFACTDIR/owners/kernel.json"
+jq -n --arg deb "pkg:deb/$deb_package" --arg src "$source_purl" --arg license "$license" '{($deb): $license, ($src): $license}' \
+    > "$ARTIFACTDIR/licenses/kernel.json"

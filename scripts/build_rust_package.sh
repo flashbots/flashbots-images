@@ -39,11 +39,14 @@ build_rust_package() {
     local git_describe=$( git -C "$build_dir" describe --always --long --tags )
     printf "${git_describe#$package/}" > "$BUILDDIR/$package.git"
 
-    mkdir -p "${ARTIFACTDIR:?}/sbom"
+    mkdir -p "${ARTIFACTDIR:?}/sbom" "$ARTIFACTDIR/licenses" "$ARTIFACTDIR/owners"
     local repository=${source_url#*://*/}
     local vcs_url=$(printf 'git+%s@%s' "$source_url" "$(git -C "$build_dir" rev-parse HEAD)" | jq -sRr @uri)
-    printf 'pkg:generic/%s/%s@%s?arch=%s&vcs_url=%s\n' "${repository%/*}" "$package" "$version" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" \
+    local purl=$(printf 'pkg:generic/%s/%s@%s' "${repository%/*}" "$package" "$version")
+    printf '%s?arch=%s&vcs_url=%s\n' "$purl" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" \
         > "$ARTIFACTDIR/sbom/$package.sbom"
+    # the binary's package, for the SBOM (95-prepare-sbom.sh)
+    jq -n --arg path "/usr/bin/$package" --arg purl "$purl" '{($path): $purl}' > "$ARTIFACTDIR/owners/$package.json"
 
     # If binary is cached, skip compilation
     if [ -n "${extra_features}" ]; then
@@ -52,14 +55,16 @@ build_rust_package() {
         local cached_binary="$BUILDDIR/${package}-${git_describe#${package}/}/${package}"
     fi
     local cached_binary="${cached_binary//,/-}"
-    if [ -f "$cached_binary" ] && grep -aFq .dep-v0 "$cached_binary"; then
+    local cached_licenses="${cached_binary%/*}/licenses.json"
+    if [ -f "$cached_binary" ] && [ -f "$cached_licenses" ] && grep -aFq .dep-v0 "$cached_binary"; then
         echo "Using cached binary for $package version $version"
         if [ -n "${extra_features}" ]; then
-            echo "| \`$package\`  | \`$version\` (\`$git_describe\`, features: ${extra_features})  | reused from cache | \`$( du -sh $cached_binary | cut -f1 )\`  |   |" ">> $BUILDDIR/manifest.md"
+            echo "| \`$package\`  | \`$version\` (\`$git_describe\`, features: ${extra_features})  | reused from cache | \`$( du -sh $cached_binary | cut -f1 )\`  |   |" >> "$BUILDDIR/manifest.md"
         else
             echo "| \`$package\`  | \`$version\` (\`$git_describe\`)  | reused from cache | \`$( du -sh $cached_binary | cut -f1 )\`  |   |" >> "$BUILDDIR/manifest.md"
         fi
         cp "$cached_binary" "$dest_path"
+        cp "$cached_licenses" "$ARTIFACTDIR/licenses/$package.json"
         return
     fi
 
@@ -90,6 +95,7 @@ build_rust_package() {
                CARGO_TERM_COLOR='never'
         cd '/build/$package'
         cargo fetch --locked &&
+        cargo metadata --frozen --format-version 1 > /build/$package/cargo-metadata.json &&
         cargo auditable build --release --frozen ${extra_features:+--features $extra_features} --package $cargo_package
     "
     local seconds=$(( $( date +%s ) - ts ))
@@ -99,6 +105,18 @@ build_rust_package() {
     mkdir -p "$( dirname $cached_binary )"
     install -m 755 "$build_dir/target/release/$package" "$cached_binary"
     install -m 755 "$cached_binary" "$dest_path"
+
+    #
+    # licenses for the SBOM (95-gen-sbom.sh), because syft finds none for the
+    # crates in a binary: each crate by its purl, and this binary by its purl
+    # and path.  Cargo's old "/" separator means OR
+    #
+    jq --arg crate "$cargo_package" --arg purl "$purl" --arg path "/usr/bin/$package" '
+        [.packages[] | select(.license) | (.license | gsub(" */ *"; " OR ")) as $license
+          | {key: "pkg:cargo/\(.name)@\(.version)", value: $license},
+            (select(.name == $crate and .source == null) | {key: ($purl, $path), value: $license})]
+        | from_entries' "$build_dir/cargo-metadata.json" > "$cached_licenses"
+    cp "$cached_licenses" "$ARTIFACTDIR/licenses/$package.json"
 
     echo "| \`$package\`  | \`$version\` (\`$git_describe\`, ${extra_features})  | built  | \`$( du -sh $cached_binary | cut -f1 )\`  | \`$duration\`  |" >> "$BUILDDIR/manifest.md"
 }

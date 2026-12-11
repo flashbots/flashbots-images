@@ -14,7 +14,6 @@ debloat_paths=(
     "/etc/machine-id"
     "/etc/*-"
     "/etc/ssh/ssh_host_*_key*"
-    "/usr/share/doc"
     "/usr/share/man"
     "/usr/share/info"
     "/usr/share/locale"
@@ -71,3 +70,19 @@ for p in "${debloat_paths[@]}"; do
     echo "Debloating $p"
     rm -rf $BUILDROOT$p
 done
+
+#
+# /usr/share/doc: keep the license files of the packages (the copyright files,
+# the kernel's too), remove the rest.  The copyright files refer to the license
+# texts in /usr/share/common-licenses, which stays.  Some doc directories are
+# links to another package's: keep them, unless they no longer lead anywhere
+#
+doc=$BUILDROOT/usr/share/doc
+if [[ "$skip" == *" /usr/share/doc "* ]]; then
+    echo "Skipping /usr/share/doc"
+elif [[ -d "$doc" ]]; then
+    echo "Debloating /usr/share/doc, except the copyright files"
+    find "$doc" -mindepth 1 ! -type d ! -xtype d ! -name copyright -delete
+    find "$doc" -mindepth 1 -type d -empty -delete
+    find "$doc" -mindepth 1 -xtype l -delete
+fi
