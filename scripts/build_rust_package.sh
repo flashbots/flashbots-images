@@ -89,7 +89,7 @@ build_rust_package() {
         export RUSTFLAGS='${rustflags[*]} ${extra_rustflags}' \
                CARGO_PROFILE_RELEASE_LTO='thin' \
                CARGO_PROFILE_RELEASE_CODEGEN_UNITS='1' \
-               CARGO_PROFILE_RELEASE_PANIC='abort' \
+               ${CARGO_PROFILE_RELEASE_PANIC:+CARGO_PROFILE_RELEASE_PANIC='$CARGO_PROFILE_RELEASE_PANIC'} \
                CARGO_PROFILE_RELEASE_INCREMENTAL='false' \
                CARGO_PROFILE_RELEASE_OPT_LEVEL='3' \
                CARGO_TERM_COLOR='never'
