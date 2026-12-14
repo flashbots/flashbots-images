@@ -69,6 +69,7 @@
         parted
         jq
         syft
+        askalono
         reprepro
         systemd
         bash

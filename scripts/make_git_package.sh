@@ -40,12 +40,26 @@ make_git_package() {
     mkdir -p "${ARTIFACTDIR:?}/sbom"
     local repository=${source_url#*://*/}
     local vcs_url=$(printf 'git+%s@%s' "$source_url" "$(git -C "$build_dir" rev-parse HEAD)" | jq -sRr @uri)
-    printf 'pkg:generic/%s/%s@%s?arch=%s&vcs_url=%s\n' "${repository%/*}" "$package" "$version" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" \
+    local purl=$(printf 'pkg:generic/%s/%s@%s' "${repository%/*}" "$package" "$version")
+    printf '%s?arch=%s&vcs_url=%s\n' "$purl" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" \
         > "$ARTIFACTDIR/sbom/$package.sbom"
+
+    #
+    # SPDX license for the SBOM (95-gen-sbom.sh), from the license files at the
+    # top of the checkout.  shortcut: several files are joined with AND, but in a
+    # dual-licensed repository (LICENSE-MIT, LICENSE-APACHE) they mean OR; and a
+    # GPL text can't tell -only from -or-later, which the source headers state
+    #
+    local license=$(
+        find "$build_dir" -maxdepth 1 -xtype f \( -iname 'licen[cs]e*' -o -iname 'copying*' \) | sort |
+            askalono --format json identify --batch |
+            jq -rs '[.[].result.license.name // empty] | unique | join(" AND ")'
+    )
+    [ -n "$license" ] || echo "No license found for $package in $source_url at $version" >&2
 
     local env_hash=$(
         {
-            # We hash the build_cmd into the cache dir to catch 
+            # We hash the build_cmd into the cache dir to catch
             # RUSTFLAGS / GOFLAGS / cargo profile / command shape changes.
             printf '%s' "$build_cmd"
             # Callers can also inject additional inputs. Useful for things like
@@ -71,6 +85,7 @@ make_git_package() {
                 install -m 755 "$cache_dir/$src" "$DESTDIR$dest"
             fi
         done
+        make_git_package_sbom "$package" "$license" "$purl" "${@:5}"
         return 0
     fi
 
@@ -105,5 +120,24 @@ make_git_package() {
         fi
     done
 
+    make_git_package_sbom "$package" "$license" "$purl" "${@:5}"
     echo "| \`$package\`  | \`$version\` (\`$git_describe\`)  | built  | \`$( du -sh $cache_dir | cut -f1 )\`  | \`$duration\`  |" >> "$BUILDDIR/manifest.md"
+}
+
+# SBOM (95-prepare-sbom.sh): the files the package installed, by path, with its
+# purl (owners) and its license (licenses), and its license by its purl
+make_git_package_sbom() {
+    local package=$1 license=$2 purl=$3 artifact_map files
+    files=$(
+        for artifact_map in "${@:4}"; do
+            find "$DESTDIR${artifact_map#*:}" -type f
+        done | jq -Rn --arg destdir "$DESTDIR" '[inputs | ltrimstr($destdir)]'
+    )
+    mkdir -p "$ARTIFACTDIR/owners" "$ARTIFACTDIR/licenses"
+    jq -n --argjson files "$files" --arg purl "$purl" '$files | map({key: ., value: $purl}) | from_entries' \
+        > "$ARTIFACTDIR/owners/$package.json"
+    [ -n "$license" ] || return 0
+    jq -n --argjson files "$files" --arg purl "$purl" --arg license "$license" \
+        '[$purl] + $files | map({key: ., value: $license}) | from_entries' \
+        > "$ARTIFACTDIR/licenses/$package.json"
 }

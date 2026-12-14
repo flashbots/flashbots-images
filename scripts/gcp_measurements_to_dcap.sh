@@ -26,4 +26,4 @@ jq '
           "3": { expected: .rtmr2 },
           "4": { expected: .rtmr3 }
         } } ]
-' "${1:-build/gcp_measurements.json}"
+' "${1:-build/legacy-gcp-measurements.json}"
