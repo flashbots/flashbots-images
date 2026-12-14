@@ -55,8 +55,11 @@ def license_url(c):
     # built from git (make_git_package.sh, build_rust_package.sh, the kernel) or from a release:
     # the repository at the commit or tag
     vcs_url = parse_qs(urlsplit(c.get("purl", "")).query).get("vcs_url", [""])[0]
-    m = re.fullmatch(r"git\+(https://github\.com/[^@]+?)(?:\.git)?@([^@/]+)", vcs_url)
-    return f"{m[1]}/tree/{m[2]}" if m else None
+    m = re.fullmatch(r"git\+(https://(github|gitlab)\.com/[^@]+?)(?:\.git)?@([^@/]+)", vcs_url)
+    if not m:
+        return None
+    repo, host, commit = m.groups()
+    return f"{repo}/-/tree/{commit}" if host == "gitlab" else f"{repo}/tree/{commit}"
 
 
 def cumulative(own, deps):
@@ -206,6 +209,9 @@ img 1: Apache-2.0, ISC, MIT
 | `o/f` (source) | v1 | Apache-2.0 | https://github.com/o/f/tree/{"0" * 40} |"""
     got = "\n".join(render(sbom, markdown=True))
     assert got == want, got
+    sha = "0" * 40
+    got = license_url({"purl": f"pkg:generic/cryptsetup/cryptsetup@v2?vcs_url=git%2Bhttps%3A%2F%2Fgitlab.com%2Fcryptsetup%2Fcryptsetup%40{sha}"})
+    assert got == f"https://gitlab.com/cryptsetup/cryptsetup/-/tree/{sha}", got
     print("ok")
 
 
