@@ -24,7 +24,7 @@ const DIR: &str = "/run/flashbox/sandboxes";
 const IMAGE: &str = "/run/flashbox/image";
 const LOGS: &str = "/run/flashbox/logs";
 const MAX_STREAMS: u32 = 16;
-const STREAM_WINDOW: u32 = 128 << 10;
+const STREAM_WINDOW: u32 = 256 << 10;
 
 // Pin socket file to prevent attacks by symlinking
 async fn connect_socket(path: &Path) -> io::Result<tokio::net::UnixStream> {
@@ -104,6 +104,7 @@ impl Drop for SandboxGuard {
 struct Sandbox {
     name: String,
     dir: PathBuf,
+    cgroup: PathBuf,
     mounted: bool,
     started: bool,
     _slot: OwnedSemaphorePermit,
@@ -125,10 +126,12 @@ impl Sandbox {
             .trim()
             .to_owned();
         let dir = PathBuf::from(DIR).join(&name);
+        let cgroup = format!("{cgroup}/{name}");
         fs::create_dir_all(dir.join("flashbox"))?;
         let mut guard = SandboxGuard(Some(Sandbox {
             name,
             dir,
+            cgroup: PathBuf::from(format!("/sys/fs/cgroup{cgroup}")),
             mounted: false,
             started: false,
             _slot: slot,
@@ -144,7 +147,7 @@ impl Sandbox {
         let config = fs::read_to_string(format!("{IMAGE}/config.json"))?;
         fs::write(
             sb.dir.join("config.json"),
-            config.replace("@CGROUP@", &format!("{cgroup}/{}", sb.name)),
+            config.replace("@CGROUP@", &cgroup),
         )?;
         let mut c = Command::new("mount");
         c.args(["-t", "overlay", "overlay", "-o"])
@@ -185,7 +188,23 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let cleanup = || -> io::Result<()> {
             if self.started {
+                // Avoid crun's 10 ms retry when removing a populated cgroup
+                if self.cgroup.try_exists()? {
+                    fs::write(self.cgroup.join("cgroup.kill"), "1")?;
+                    let events = self.cgroup.join("cgroup.events");
+                    let until = Instant::now() + Duration::from_millis(10);
+                    while !fs::read_to_string(&events)?
+                        .lines()
+                        .any(|s| s == "populated 0")
+                        && Instant::now() < until
+                    {
+                        std::thread::sleep(Duration::from_micros(100));
+                    }
+                }
                 run(crun().args(["delete", "-f", &self.name]))?;
+                if self.cgroup.try_exists()? {
+                    return Err(io::Error::other("sandbox cgroup still exists"));
+                }
             }
             if self.mounted {
                 run(Command::new("umount").arg(self.dir.join("rootfs")))?;
