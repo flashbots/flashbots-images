@@ -12,12 +12,12 @@ PRODUCTION_ENDPOINTS=(
     "3.136.107.142:Flashbots protect tx"
     "3.149.14.12:Flashbots protect tx"
     # BuilderNet (tx stream + bundle submission share these IPs)
-    "200.225.47.181:BuilderNet fb-om-use1-00"
-    "200.225.47.183:BuilderNet fb-om-use1-01"
-    "198.203.202.53:BuilderNet fb-om-euw1-00"
-    "198.203.202.55:BuilderNet fb-om-euw1-01"
-    "34.104.157.101:BuilderNet fb-gcp-ane1-00"
-    "35.213.62.127:BuilderNet fb-gcp-ane1-01"
+    "152.233.83.103:BuilderNet fb-dp-ash1-00"
+    "152.233.83.113:BuilderNet fb-dp-ash1-01"
+    "89.222.122.9:BuilderNet fb-dp-par1-00"
+    "79.127.215.129:BuilderNet fb-dp-par1-01"
+    "138.199.23.99:BuilderNet fb-dp-tyo1-00"
+    "35.213.36.22:BuilderNet fb-gcp-ane1-02"
 )
 
 # Maintenance ports (format: "protocol:port:description")
