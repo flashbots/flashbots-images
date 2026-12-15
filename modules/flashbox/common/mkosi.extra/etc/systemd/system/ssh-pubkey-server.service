@@ -10,7 +10,7 @@ Wants=ssh.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/ssh-pubkey-server --listen-addr=127.0.0.1:5001 --ssh-pubkey-file=/etc/ssh/ssh_host_ed25519_key.pub --ssh-pubkey-file=/etc/searcher/ssh_hostkey/host_key.pub
+ExecStart=/usr/bin/ssh-pubkey-server --listen-addr=127.0.0.1:5001 --ssh-pubkey-file=/etc/ssh/ssh_host_mldsa44_ed25519_key.pub --ssh-pubkey-file=/etc/searcher/ssh_hostkey/host_key.pub
 Restart=always
 RestartSec=5
 

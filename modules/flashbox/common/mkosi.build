@@ -27,7 +27,7 @@ build_rust_package \
 # Build tdx-init
 make_git_package \
     "tdx-init" \
-    "v0.3.5" \
+    "v0.4.1" \
     "https://github.com/flashbots/tdx-init" \
     'go build -trimpath -ldflags "-s -w -buildid=" -o ./build/tdx-init' \
     "build/tdx-init:/usr/bin/tdx-init"
@@ -41,6 +41,24 @@ make_git_package \
     "build/ssh-pubkey-server:/usr/bin/ssh-pubkey-server"
 
 
+# Build OpenSSH for the searcher container (port 10022). The container runs
+# Ubuntu 24.04, whose OpenSSH 9.6 has no ssh-mldsa44-ed25519 keys, so
+# init-container.sh bind-mounts /opt/flashbox-ssh read-only (binaries plus the
+# etc/sshd_config shipped in mkosi.extra). Built without OpenSSL, zlib and PAM:
+# ML-KEM, ML-DSA and Ed25519 are built in, and the binaries need only libc
+# (GLIBC_2.38) and libcrypt. The commit is V_10_6_P2 plus the stable-branch fix
+# "include stdlib.h for free/freezero", without which 10.6p2 fails to compile
+# with --without-openssl on GCC 14.
+make_git_package \
+    "openssh-portable" \
+    "b5f711c496af8475c4f89e4cb92b4ea912761596" \
+    "https://github.com/openssh/openssh-portable" \
+    'autoreconf -fi && ./configure --prefix=/opt/flashbox-ssh --with-privsep-path=/run/sshd --without-openssl --without-zlib --without-pam --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx && make -j$(nproc) sshd sshd-session sshd-auth sftp-server' \
+    "sshd:/opt/flashbox-ssh/sbin/sshd" \
+    "sshd-session:/opt/flashbox-ssh/libexec/sshd-session" \
+    "sshd-auth:/opt/flashbox-ssh/libexec/sshd-auth" \
+    "sftp-server:/opt/flashbox-ssh/libexec/sftp-server"
+
 # The proxy package also includes the attestation provider server.
 # The devops Flashbox integration workflow reads this VERSION assignment.
 VERSION="v2.10.0"
@@ -53,5 +71,5 @@ printf '%s  %s\n' "$expected_sha256" "$attested_tls_deb" | sha256sum --check
 # Build input-only-proxy
 build_rust_package \
     "input-only-proxy" \
-    "v0.0.5" \
+    "v0.1.0" \
     "https://github.com/flashbots/input-only-proxy"
