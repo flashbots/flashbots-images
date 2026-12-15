@@ -62,7 +62,7 @@ def known_hosts_file(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def searchersh(vm_ip, searcher_key, known_hosts_file):
-    """Run a searchersh menu command over dropbear."""
+    """Run a searchersh menu command over the control-plane sshd."""
 
     def run(command, timeout=60, input_text=None):
         return subprocess.run(
