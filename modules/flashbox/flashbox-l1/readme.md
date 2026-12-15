@@ -208,7 +208,7 @@ OpenSSH looks for `authorized_keys` in the user's home directory under the .ssh 
 
 On each startup, `tdx-init` retrieves the SSH key from the LUKS header, writes it to [`/home/searcher/.ssh/authorized_keys`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L85), and ensures the directory is owned by the searcher user.
 
-Note: The image restricts the server in [`10-flashbox.conf`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/ssh/sshd_config.d/10-flashbox.conf): post-quantum key exchange only, no root login, no passwords, no forwarding, no PAM. Systemd's [drop-in configuration mechanism](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/ssh.service.d/flashbox.conf) is also used to ensure `ssh.service` runs after `wait-for-key.service`, sets proper ownership of the .ssh files, and generates the Ed25519 host key if it doesn't exist.
+Note: The image restricts the server in [`10-flashbox.conf`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/ssh/sshd_config.d/10-flashbox.conf): post-quantum key exchange only, no root login, no passwords, no forwarding, no PAM. Systemd's [drop-in configuration mechanism](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/ssh.service.d/flashbox.conf) is also used to ensure `ssh.service` runs after `wait-for-key.service` and generates the Ed25519 host key if it doesn't exist.
 
 3. **OpenSSH Authorization** (Container SSH Access)
 

@@ -18,9 +18,6 @@ echo "/usr/bin/searchersh" >> "$BUILDROOT/etc/shells"
 
 mkdir -p "$BUILDROOT/etc/searcher/ssh_hostkey"
 
-# Remove the host keys generated at build time; ssh.service generates one at boot
-rm -f "$BUILDROOT"/etc/ssh/ssh_host_*
-
 # Enable packaged services
 mkosi-chroot systemctl add-wants minimal.target \
     logrotate.timer \
