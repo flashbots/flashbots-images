@@ -89,7 +89,7 @@ build_rust_package() {
     # Build inside mkosi chroot
     local ts=$( date +%s )
     mkosi-chroot bash -c "
-        unset DESTDIR
+        unset DESTDIR CARGO_PROFILE_RELEASE_PANIC
         export RUSTFLAGS='${rustflags[*]} ${extra_rustflags}' \
                CARGO_PROFILE_RELEASE_LTO='thin' \
                CARGO_PROFILE_RELEASE_CODEGEN_UNITS='1' \
