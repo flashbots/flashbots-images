@@ -59,6 +59,17 @@ else
     MAINTENANCE_ENDPOINTS=()
 fi
 
+# Optional toggle-config variables (default to empty when the config omits them):
+#   PRODUCTION_PORTS  (format: "protocol:port:description")
+#     Flows matching these destination ports are killed via conntrack when leaving
+#     production. Needed for INBOUND production flows (e.g. a peer connecting to a
+#     service on this box): their original destination is the box itself, so the
+#     "-d <ip>" match used for PRODUCTION_ENDPOINTS never hits them.
+# Under "set -u" an unset array would abort the script, so default explicitly.
+if ! declare -p PRODUCTION_PORTS >/dev/null 2>&1; then
+    PRODUCTION_PORTS=()
+fi
+
 ###############################################################################
 # Delay between stopping and starting maintenance
 ###############################################################################
@@ -109,19 +120,33 @@ check_delay() {
 # Kill established connections via conntrack
 ###############################################################################
 kill_production_connections() {
+    echo "Killing leftover production flows:"
+
     if [ ${#PRODUCTION_ENDPOINTS[@]} -eq 0 ]; then
-        echo "Killing leftover production flows:"
         echo "     - No production endpoints configured"
-        return
+    else
+        for endpoint in "${PRODUCTION_ENDPOINTS[@]}"; do
+            local ip="${endpoint%%:*}"
+            local name="${endpoint#*:}"
+            echo "     - $name ($ip)"
+            # conntrack exits nonzero when no flow matched; never abort on that
+            $CONNTRACK -D -d "$ip" 2>/dev/null || true
+        done
     fi
 
-    echo "Killing leftover production flows:"
-    for endpoint in "${PRODUCTION_ENDPOINTS[@]}"; do
-        local ip="${endpoint%%:*}"
-        local name="${endpoint#*:}"
-        echo "     - $name ($ip)"
-        $CONNTRACK -D -d "$ip" 2>/dev/null || true
-    done
+    # Inbound production flows, matched by destination port (same style as
+    # kill_maintenance_connections). An empty list is a no-op and must not return
+    # early: later kill steps have to keep running.
+    if [ ${#PRODUCTION_PORTS[@]} -gt 0 ]; then
+        for endpoint in "${PRODUCTION_PORTS[@]}"; do
+            local protocol="${endpoint%%:*}"
+            local rest="${endpoint#*:}"
+            local port="${rest%%:*}"
+            local name="${rest#*:}"
+            echo "     - $name ($protocol/$port)"
+            $CONNTRACK -D -p "$protocol" --dport "$port" 2>/dev/null || true
+        done
+    fi
 }
 
 kill_maintenance_connections() {
