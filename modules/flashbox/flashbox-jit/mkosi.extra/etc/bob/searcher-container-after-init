@@ -1,0 +1,6 @@
+# This script is sourced from init-container.sh and contains image-specific stuff
+# See also: modules/flashbox/common/mkosi.extra/usr/bin/init-container.sh
+#
+# flashbox-jit needs no static hosts: the router reaches pamm-stream by IP.
+# This file replaces flashbox-l1's, which maps searcher bundle endpoints.
+:

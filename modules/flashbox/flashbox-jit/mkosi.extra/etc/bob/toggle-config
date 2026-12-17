@@ -1,0 +1,24 @@
+#!/bin/bash
+# flashbox-jit toggle configuration
+# This file is sourced by the common toggle script to provide image-specific behavior
+
+# Image identifier for logging
+IMAGE_TYPE="flashbox-jit"
+
+# No outbound production endpoints: order flow arrives on inbound builder
+# connections to the router's gRPC port (see firewall-config PRODUCTION_IN).
+# TODO: those inbound flows are not killed on leaving production; conntrack -d
+# matches the original destination, which is the box. Needs a common change.
+PRODUCTION_ENDPOINTS=()
+
+# Maintenance ports (format: "protocol:port:description")
+MAINTENANCE_ENDPOINTS=(
+    "tcp:10022:SSH data port"
+    "tcp:53:DNS"
+    "udp:53:DNS"
+    "tcp:853:DNS-over-TLS"
+    "tcp:80:HTTP"
+    "tcp:443:HTTPS"
+    "tcp:30303:EL P2P"
+    "udp:30303:EL P2P"
+)
