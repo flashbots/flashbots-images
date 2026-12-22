@@ -1,0 +1,4 @@
+# iptables matches that only flashbox-jit's firewall-config uses
+CONFIG_NETFILTER_XT_MATCH_OWNER=y
+CONFIG_NETFILTER_XT_MATCH_LIMIT=y
+CONFIG_NETFILTER_XT_MATCH_HASHLIMIT=y

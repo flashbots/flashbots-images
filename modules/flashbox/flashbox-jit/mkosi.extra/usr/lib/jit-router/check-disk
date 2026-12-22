@@ -1,0 +1,74 @@
+#!/bin/bash
+# Validates the persistent disk before anything uses it. The disk can be edited
+# while the box is off, so nothing on it is trusted. Nothing on it is changed
+# unless every check passes.
+set -euo pipefail
+umask 022
+export LC_ALL=C
+
+PERSISTENT=${PERSISTENT:-/persistent}
+
+refused=0
+# Names come from the disk: %q keeps each refusal on one printable line.
+refuse() {
+    printf 'check-disk: refused %s %q\n' "$1" "$2" >&2
+    refused=1
+}
+
+mapfile -d '' -t entries < <(find "$PERSISTENT" -mindepth 1 -maxdepth 1 -printf '%y %f\0')
+wait "$!" # fail if find failed
+
+for entry in "${entries[@]}"; do
+    type=${entry%% *}
+    name=${entry#* }
+    if [[ $type == l ]]; then
+        refuse symlink "$name"
+        continue
+    fi
+    case $name in
+        searcher | searcher_logs | delayed_logs | lighthouse | lighthouse_logs | jit-router-verified | input)
+            [[ $type == d ]] || refuse not-a-directory "$name"
+            ;;
+    esac
+done
+
+log=$PERSISTENT/delayed_logs/output.log
+if [[ -d $PERSISTENT/delayed_logs && ! -L $PERSISTENT/delayed_logs ]]; then
+    if [[ -L $log ]]; then
+        refuse symlink delayed_logs/output.log
+    elif [[ -e $log && ! -f $log ]]; then
+        refuse not-a-file delayed_logs/output.log
+    elif [[ -f $log && $(stat -c %h -- "$log") != 1 ]]; then
+        refuse hard-linked delayed_logs/output.log
+    fi
+fi
+
+((refused == 0)) || exit 1
+
+# The disk's own root first, so that no service user can swap entries in it.
+# The leading zeros make chmod clear the setgid bit too.
+chown -h root:root -- "$PERSISTENT"
+chmod 00755 -- "$PERSISTENT"
+
+# Never recursive: what is inside these directories belongs to their users.
+directory() { # name owner
+    [[ -d $PERSISTENT/$1 ]] || mkdir -- "$PERSISTENT/$1"
+    chown -h "$2" -- "$PERSISTENT/$1"
+}
+directory searcher 1000:1000
+directory searcher_logs 1000:1000
+directory delayed_logs delay-pipe:delay-pipe
+directory lighthouse lighthouse:eth
+directory lighthouse_logs lighthouse:eth
+directory jit-router-verified root:root
+chmod 755 -- "$PERSISTENT/delayed_logs"
+chmod 700 -- "$PERSISTENT/jit-router-verified"
+
+if [[ -f $log ]]; then
+    chown -h delay-pipe:delay-pipe -- "$log"
+    chmod 644 -- "$log"
+fi
+
+if mountpoint -q -- "$PERSISTENT"; then
+    mount -o remount,nodev,nosuid "$PERSISTENT"
+fi

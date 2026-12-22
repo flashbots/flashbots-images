@@ -1,5 +1,8 @@
 # GitHub Actions workflow for building and publishing the flashbox-jit image.
 #
+# Refused for now by _build-and-publish-image.yaml: the image's settings are
+# private and the artifacts are public.
+#
 # Triggers on:
 # - Pushes of a `flashbox-jit-v*` tag: builds the image, uploads the artifacts
 #   to R2, and creates a draft GitHub Release

@@ -1,0 +1,10 @@
+[Unit]
+Description=Cap the memory of the router's raw log every minute
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+AccuracySec=1
+
+[Install]
+WantedBy=minimal.target

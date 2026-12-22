@@ -22,6 +22,21 @@ SSH_OPTS = [
 DATA_SSH_PORT = 10022
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--disruptive", action="store_true",
+        help="also run the tests marked disruptive: they reboot the box, "
+             "flood it, kill its router or edit its disk")
+
+
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--disruptive"):
+        return
+    for item in items:
+        if item.get_closest_marker("disruptive"):
+            item.add_marker(pytest.mark.skip(reason="needs --disruptive"))
+
+
 @pytest.fixture(scope="session")
 def vm_ip():
     return os.environ["VM_IP"]

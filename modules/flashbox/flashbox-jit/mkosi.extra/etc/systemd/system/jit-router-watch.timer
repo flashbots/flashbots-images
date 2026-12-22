@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the router's settings and status every 10 seconds
+
+[Timer]
+OnBootSec=10
+OnUnitInactiveSec=10
+AccuracySec=1
+
+[Install]
+WantedBy=minimal.target

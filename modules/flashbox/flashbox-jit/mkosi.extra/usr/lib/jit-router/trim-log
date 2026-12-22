@@ -1,0 +1,38 @@
+#!/bin/bash
+# Caps the memory of the router's raw log. Runs every minute, as root.
+#
+# delay-pipe notices a truncation only when it next reads, so every line written
+# since its last read would be lost. Instead, this frees the part of the file
+# that delay-pipe has read and leaves the file's size alone. The writer (append
+# mode) and the reader keep their places, so nothing is lost or repeated.
+#
+# If the unread part alone is over the limit, delay-pipe is stuck. The log is
+# then truncated and its unread lines are lost: the memory comes first. If the
+# log also regrows past delay-pipe's old place before it reads again, the lines
+# up to that place are lost too. Neither case releases a line early.
+set -euo pipefail
+export LC_ALL=C
+
+LOG=${LOG:-/run/jit-router-log/bob.log}
+MAX_BYTES=${MAX_BYTES:-$((512 * 1024 * 1024))}
+
+(($(stat -c '%b * %B' -- "$LOG") > MAX_BYTES)) || exit 0
+
+# The size comes first: a delay-pipe that opens the log later starts after it.
+size=$(stat -c %s -- "$LOG")
+read_to=$size
+pid=$(timeout -k 1 5 systemctl show -P MainPID delay-pipe.service)
+for fd in "/proc/$pid/fd/"*; do
+    [[ $fd -ef $LOG ]] || continue
+    read -r _ position <"/proc/$pid/fdinfo/${fd##*/}" || continue
+    # Past the end: it hasn't noticed the last truncation and has read nothing since.
+    ((position <= $(stat -c %s -- "$LOG"))) || position=0
+    ((position >= read_to)) || read_to=$position
+done
+
+if ((size - read_to > MAX_BYTES)); then
+    echo 'trim-log: delay-pipe is stuck, so its unread lines are dropped' >&2
+    truncate -c -s 0 -- "$LOG"
+elif ((read_to > 0)); then
+    fallocate --punch-hole --offset 0 --length "$read_to" "$LOG"
+fi

@@ -1,0 +1,20 @@
+[Unit]
+Description=Validate the persistent disk before use
+After=persistent-mount.service
+Requires=persistent-mount.service
+
+[Service]
+Type=oneshot
+# In memory, and here because delay-pipe and the container need them at their
+# start. The raw log holds private orders: only the router and delay-pipe may
+# enter its directory. The router can't add or replace files there, because
+# systemd opens the log as root and follows links. An existing log is kept: both
+# hold it open.
+ExecStartPre=/usr/bin/install -d -m 0755 /run/jit-router-status
+ExecStartPre=/usr/bin/install -d -m 0750 -o root -g jit-router-log /run/jit-router-log
+ExecStartPre=/bin/sh -c 'test -e /run/jit-router-log/bob.log || install -m 0640 -o jit-router -g jit-router-log /dev/null /run/jit-router-log/bob.log'
+ExecStart=/usr/lib/jit-router/check-disk
+RemainAfterExit=yes
+
+[Install]
+WantedBy=minimal.target

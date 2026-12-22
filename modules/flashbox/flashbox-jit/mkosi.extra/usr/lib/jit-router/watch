@@ -1,0 +1,119 @@
+#!/bin/bash
+# Runs every 10 s as root. Restarts the router when the operator changed its
+# settings in maintenance, and writes STATUS_DIR/status for the operator.
+#
+# prepare decides again, under the same lock, what a restart applies. So a
+# restart that comes after the mode has changed keeps the accepted settings.
+#
+# The container reads the status. It holds fixed words, exit codes of prepare or
+# 15, the image's pin and settings that prepare accepted, never anything else.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+PERSISTENT=${PERSISTENT:-/persistent}
+ETC_DIR=${ETC_DIR:-/etc/jit-router}
+RUN_DIR=${RUN_DIR:-/run/jit-router}
+STATE_FILE=${STATE_FILE:-/etc/searcher-network.state}
+LOCK_FILE=${LOCK_FILE:-/etc/searcher-network.lock}
+STATUS_DIR=${STATUS_DIR:-/run/jit-router-status}
+READY_URL=${READY_URL:-http://127.0.0.1:8081/readyz}
+
+ACCEPTED=$RUN_DIR/accepted
+tmp=$RUNTIME_DIRECTORY
+
+# shellcheck source-path=SCRIPTDIR source=operator-files
+. "${BASH_SOURCE[0]%/*}/operator-files"
+
+property() { # unit name
+    timeout -k 1 5 systemctl show -P "$2" "$1" || true
+}
+
+shown_code() {
+    sed -n 's/^code=//p' "$STATUS_DIR/status" 2>/dev/null || true
+}
+
+# True if the router has ended by itself and waits for its next start. After that
+# start it stays true until the router is ready or has run for 30 s.
+keeps_exiting() {
+    local started now
+    [[ $(property jit-router.service SubState) != auto-restart* ]] || return 0
+    [[ $router == not-ready && $(shown_code) == 15 ]] || return 1
+    started=$(property jit-router.service ActiveEnterTimestampMonotonic) # in µs
+    read -r now _ </proc/uptime
+    ((${now%.*} - ${started:-0} / 1000000 < 30))
+}
+
+# Prints how the last finished run of prepare ended.
+last_code() {
+    local run
+    run=$(property jit-router.service ExecStartPre)
+    if [[ $run =~ \ code=exited\ \;\ status=([0-9]+)\ \}$ ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+    elif [[ $run == *' code=(null) ;'* ]]; then
+        # It is running, or never ran: keep what the status says.
+        shown_code
+    else
+        printf 1
+    fi
+}
+
+accepted() { # name
+    cat -- "$ACCEPTED/$1" 2>/dev/null || true
+}
+
+case $(property jit-disk-check.service ActiveState) in
+    active) disk=ok ;;
+    failed) disk=refused ;;
+    *) disk=waiting ;;
+esac
+active=$(property jit-router.service ActiveState)
+
+# An invalid edit only shows its code: the router keeps the accepted settings.
+# A router that isn't running reads the settings at its next start by itself.
+changed=0
+exec 9>>"$LOCK_FILE"
+if [[ $disk == ok ]] && flock -w 5 9; then
+    state=$(cat -- "$STATE_FILE" 2>/dev/null) || state=
+    if [[ $state == maintenance ]]; then
+        read_settings 9>&- 2>/dev/null
+        if [[ $code == 0 && $active == active ]] \
+            && [[ $location != "$(accepted location)" || $paused != "$(accepted paused)" ]]; then
+            changed=1
+        fi
+    fi
+fi
+exec 9>&-
+
+# The lock is free by now, and the restart isn't waited for: prepare needs it.
+if ((changed)); then
+    timeout -k 1 10 systemctl restart --no-block jit-router.service \
+        || echo 'watch: the restart could not be queued' >&2
+    active=restarting
+fi
+
+router=stopped
+if [[ $active == restarting ]]; then
+    router=not-ready
+elif [[ $active == active ]]; then
+    router=not-ready
+    answer=$(curl -s --noproxy '*' -m 3 -o /dev/null -w '%{http_code}' "$READY_URL") || true
+    [[ $answer != 200 ]] || router=ready
+fi
+
+((code != 0)) || code=$(last_code)
+if [[ ${code:-0} == 0 && $active != restarting ]] && keeps_exiting; then
+    code=15
+fi
+
+new=$STATUS_DIR/.status
+{
+    printf 'disk=%s\n' "$disk"
+    printf 'router=%s\n' "$router"
+    printf 'code=%s\n' "${code:-0}"
+    printf 'location=%s\n' "$(accepted location)"
+    printf 'paused=%s\n' "$(accepted paused)"
+    printf 'sha256=%s\n' "$(sed -n 's/^\([0-9a-f]\{64\}\)  jit-router$/\1/p' "$ETC_DIR/pins")"
+} >"$new"
+chmod 0644 -- "$new"
+mv -fT -- "$new" "$STATUS_DIR/status"
