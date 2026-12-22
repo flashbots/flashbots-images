@@ -34,6 +34,16 @@ chown -R searcher:searcher "$HOSTKEY_DIR"
 
 # BOB_SEARCHER_EXTRA_PODMAN_FLAGS is unescaped, it's sourced from trusted hardcoded file
 
+# The input channels: the UDP port, and the directory with input-only-proxy's
+# socket. An image without them sets BOB_SEARCHER_INPUT_PODMAN_FLAGS, also
+# unescaped, to its own flags or to nothing.
+INPUT_PORT_FLAGS="-p ${SEARCHER_INPUT_UDP_PORT}:${SEARCHER_INPUT_UDP_PORT}/udp"
+INPUT_MOUNT_FLAGS="-v /persistent/input:/persistent/input:rw"
+if [ -n "${BOB_SEARCHER_INPUT_PODMAN_FLAGS+set}" ]; then
+    INPUT_PORT_FLAGS=$BOB_SEARCHER_INPUT_PODMAN_FLAGS
+    INPUT_MOUNT_FLAGS=""
+fi
+
 # tdx-init stores "ssh-mldsa44-ed25519 <base64>". Check the exact shape again
 # before the key goes into a shell command: the fixed 36-character blob header,
 # then 1792 base64 characters (see tdx-init's keyRe).
@@ -47,9 +57,9 @@ su -s /bin/sh searcher -c "cd ~ && podman run -d \
     --name $NAME --replace \
     --init \
     -p ${SEARCHER_SSH_PORT}:22 \
-    -p ${SEARCHER_INPUT_UDP_PORT}:${SEARCHER_INPUT_UDP_PORT}/udp \
+    $INPUT_PORT_FLAGS \
     -v /persistent/searcher:/persistent:rw \
-    -v /persistent/input:/persistent/input:rw \
+    $INPUT_MOUNT_FLAGS \
     -v /etc/searcher/ssh_hostkey:/etc/searcher/ssh_hostkey:ro \
     -v /opt/flashbox-ssh:/opt/flashbox-ssh:ro \
     -v /persistent/searcher_logs:/var/log/searcher:rw \
