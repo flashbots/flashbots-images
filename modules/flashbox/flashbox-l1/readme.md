@@ -44,22 +44,40 @@ Together, they provide the “no-frontrunning” guarantee to order flow provide
 
 - The image will provide one rootless podman container running Ubuntu 24.04 that installs and runs OpenSSH with only the searcher’s SSH public key added to the `authorized_keys` file. The searcher will upload and manage their bot here, which typically contains a modified geth node.
 - There are two modes — production and maintenance — with the following [firewall rules](#firewall-rules). During production mode, SSH connection to the container is cut, and transaction streaming begins. When searchers need to fix their bot, searchers can switch to maintenance mode, and the SSH connection is restored after a 5 minute delay.
-- Mode switching is implemented using SSH and `execl`. A separate dropbear SSH server is run on the host, and upon SSH connection, we use `execl` to replace the SSH program with another program that executes and ends immediately, without continuing to execute SSH. Searchers will use this SSH connection to:
+- Mode switching is implemented using SSH and `execl`. A separate OpenSSH server is run on the host, and upon SSH connection, we use `execl` to replace the SSH program with another program that executes and ends immediately, without continuing to execute SSH. Searchers will use this SSH connection to:
     1. Encrypt and decrypt their persistent disk
     2. Toggle between production and maintenance modes
     2. Check which mode the machine is in
     3. Print delayed logs during production mode without triggering maintenance mode
-- Searchers write logs to a file from their container which is also mounted on the host. The host runs [`delay-pipe`](https://github.com/flashbots/delay-pipe) to forward and delay logs from this file to another file on the host, which can be accessed externally by the searcher via the dropbear SSH command above. The delay is currently configured to be five minutes.
+- Searchers write logs to a file from their container which is also mounted on the host. The host runs [`delay-pipe`](https://github.com/flashbots/delay-pipe) to forward and delay logs from this file to another file on the host, which can be accessed externally by the searcher via the control-plane SSH command above. The delay is currently configured to be five minutes.
     - The host will also run logrotate to maintain storage usage, compressing .log files daily and deleting .log files older than five days.
 - The searcher’s proprietary EL node communicates with a Lighthouse CL node run on the host over a shared JWT secret file mount and the engine API on port 8551.
 - Searchers can push data (e.g. bot updates, configuration, state snapshots) into the container during production mode over two **inbound-only input channels**, without opening the SSH data plane:
     - **UDP 27017** is forwarded by podman straight into the container.
-    - **TCP 27018** is terminated on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy). The proxy requires a TLS 1.3 client certificate whose Ed25519 key matches the searcher's registered SSH public key, then forwards the decrypted stream to a Unix socket at `/persistent/input/input.sock` that the searcher's process inside the container listens on. Data is buffered without bound between the TLS reader and the socket writer, so the container's consumption speed cannot be observed by the sender. See [Input Channels](#input-channels) for the client workflow.
+    - **TCP 27018** is terminated on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy). The proxy uses TLS 1.3 with post-quantum key exchange and requires a client certificate carrying the ML-DSA-44 half of the searcher's registered SSH public key, then forwards the decrypted stream to a Unix socket at `/persistent/input/input.sock` that the searcher's process inside the container listens on. Data is buffered without bound between the TLS reader and the socket writer, so the container's consumption speed cannot be observed by the sender. See [Input Channels](#input-channels) for the client workflow.
     - Both channels are strictly one-way: iptables in the container's network namespace drops any packet the container tries to send from ports 27017 or 27018, so the channels cannot be used to leak order flow.
 
 To recap, searchers have two access points to the machine, both via SSH:
 1. Data plane: accessing the rootless podman container through OpenSSH server
-2. Control plane: executing small pre-defined scripts on the host through Dropbear SSH server
+2. Control plane: executing small pre-defined scripts on the host through a second OpenSSH server
+
+SSH, the attestation endpoint and the input channel accept only hybrid post-quantum key exchange, so recorded traffic cannot be decrypted later by a quantum computer. Each method combines a post-quantum algorithm with classical X25519.
+
+SSH and the input channel also authenticate with post-quantum signatures: the searcher key and both SSH host keys are `ssh-mldsa44-ed25519` (ML-DSA-44 combined with Ed25519), and no other key type is accepted. One classical link remains. Searchers trust the host keys because `/pubkey` serves them behind a TDX quote, and Intel signs TDX quotes with ECDSA P-256. A host key is therefore only as trustworthy as that ECDSA signature until Intel offers post-quantum attestation.
+
+| Port  | Service | Key exchange | Keys |
+|-------|---------|--------------|------|
+| 22    | Control-plane OpenSSH | `mlkem768x25519-sha256`, `sntrup761x25519-sha512` | `ssh-mldsa44-ed25519` |
+| 10022 | Container OpenSSH 10.6 (built by the image, mounted into Ubuntu 24.04) | `mlkem768x25519-sha256`, `sntrup761x25519-sha512` | `ssh-mldsa44-ed25519` |
+| 8745  | attested-tls-proxy | TLS 1.3, `X25519MLKEM768` | TDX quote (ECDSA P-256) |
+| 27018 | input-only-proxy | TLS 1.3, `X25519MLKEM768` | ML-DSA-44 client, ML-DSA-65 server certificate |
+
+Client requirements:
+- SSH: OpenSSH 10.6 or newer. Older clients cannot use `ssh-mldsa44-ed25519` keys. Create the key with `ssh-keygen -t mldsa44-ed25519`.
+- Input channel (27018): a TLS 1.3 client with `X25519MLKEM768` and ML-DSA certificates, for example OpenSSL 3.5 or newer, or the example client in the input-only-proxy repository. Creating the client certificate with `ssh_to_tls_cert.py` needs the Python `cryptography` package 49.0.0 or newer.
+- Attestation (8745): an [attested-tls-proxy](https://github.com/flashbots/attested-tls-proxy) client v2.0.0 or newer, which offers `X25519MLKEM768`.
+
+Moving from an image with Ed25519 keys: the new image refuses the Ed25519 key stored in an existing disk's LUKS header, so it needs a fresh disk. Before the upgrade, back up what you need from `/persistent`. After it, register a new `ssh-mldsa44-ed25519` key on port 8080, run `initialize` with a new passphrase, create a new input-channel client certificate from the new key, and fetch the new server certificate with `input-cert`.
 
 Firewall Rules
 ------------------------
@@ -72,7 +90,7 @@ Firewall Rules
 | Port  | Rule                      | Source                          | Destination          | Protocol  | Production Mode | Maintenance Mode |
 |-------|---------------------------|---------------------------------|----------------------|-----------|-----------------|------------------|
 | 8080  | Input + Output            | SSH Registration                | Host                 | TCP       | DISABLED        | ENABLED          |
-| 22    | Input                     | Control Plane: Dropbear SSH     | Host                 | TCP       | ENABLED         | ENABLED          |
+| 22    | Input                     | Control Plane: OpenSSH          | Host                 | TCP       | ENABLED         | ENABLED          |
 | 10022 | Input                     | Data Plane: Open SSH            | Podman               | TCP       | DISABLED        | ENABLED          |
 | 27017 | Input                     | Searcher UDP Input Channel      | Podman               | UDP       | ENABLED         | ENABLED          |
 | 27018 | Input                     | Searcher TCP Input Channel ([input-only-proxy](https://github.com/flashbots/input-only-proxy)) | Host | TCP | ENABLED | ENABLED |
@@ -176,32 +194,32 @@ There are two key components for searchers to verify: the privacy of their code 
 
 **<u>Searcher SSH Key Storage and Authorization Process</u>**
 
-*Overview*: On the first boot, the `tdx-init` program waits for a searcher SSH key, then stores it locally and embeds it in the LUKS header of the encrypted disk for persistence. On subsequent boots, the key is extracted from LUKS and placed in the `authorized_keys` file of both the Dropbear SSH server on the host (control plane) and OpenSSH server in the container (data plane).
+*Overview*: On the first boot, the `tdx-init` program waits for a searcher SSH key, then stores it locally and embeds it in the LUKS header of the encrypted disk for persistence. On subsequent boots, the key is extracted from LUKS and placed in the `authorized_keys` file of both the OpenSSH server on the host (control plane) and OpenSSH server in the container (data plane).
 
 1. **Initial Key Input**
 
-The VM boots and runs `wait-for-key.service` which executes [`tdx-init waitForKey()`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L42). This listens on HTTP port 8080 for POST requests containing the searcher's ed25519 public key. The searcher submits it after Flashbots deploys the machine and shares its IP address. It then stores the key in two locations:
-  - [`/home/searcher/.ssh/authorized_keys`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L85) for Dropbear
+The VM boots and runs `wait-for-key.service` which executes [`tdx-init waitForKey()`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L42). This listens on HTTP port 8080 for POST requests containing the searcher's `ssh-mldsa44-ed25519` public key. The searcher submits it after Flashbots deploys the machine and shares its IP address. It then stores the key in two locations:
+  - [`/home/searcher/.ssh/authorized_keys`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L85) for the host's OpenSSH server
   - [`/etc/searcher_key`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L103) for OpenSSH
 
 Critically, `tdx-init` enforces that the SSH key can only be provided once, and [only one key](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L61) can be provided. So if a searcher can successfully SSH into the machine, they can be confident that only their SSH key can be used to access and control the machine.
 
-2. **Dropbear SSH Configuration** (Host SSH Access)
+2. **OpenSSH Configuration** (Host SSH Access)
 
-Dropbear is installed as a [base system package](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.conf#L12) during the image build process.
+Debian's `openssh-server` package (OpenSSH 10.6, from trixie-backports) is installed as a [base system package](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.conf) during the image build process.
 
-The standard default location for Dropbear to look for `authorized_keys` is in the user's home directory under the .ssh subdirectory ([~/.ssh/authorized_keys](https://linux.die.net/man/8/dropbear)). The `authorized_keys` file and its containing ~/.ssh directory must only be writable by the user, otherwise Dropbear will not allow a login using public key authentication.
+OpenSSH looks for `authorized_keys` in the user's home directory under the .ssh subdirectory (`~/.ssh/authorized_keys`). The `authorized_keys` file and its containing ~/.ssh directory must only be writable by the user, otherwise OpenSSH will not allow a login using public key authentication.
 
 On each startup, `tdx-init` retrieves the SSH key from the LUKS header, writes it to [`/home/searcher/.ssh/authorized_keys`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L85), and ensures the directory is owned by the searcher user.
 
-Note: The image overrides the default configuration with [extra security flags](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/default/dropbear). Systemd's [drop-in configuration mechanism](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/dropbear.service.d/dropbear-prereq.conf) is also used to ensure dropbear runs after `wait-for-key.service`, sets proper ownership of the .ssh files, and generates the dropbear host key if it doesn't exist.
+Note: The image restricts the server in [`10-flashbox.conf`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/ssh/sshd_config.d/10-flashbox.conf): post-quantum key exchange only, no root login, no passwords, no forwarding, no PAM. Systemd's [drop-in configuration mechanism](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/ssh.service.d/flashbox.conf) is also used to ensure `ssh.service` runs after `wait-for-key.service` and generates the `ssh-mldsa44-ed25519` host key if it doesn't exist.
 
 3. **OpenSSH Authorization** (Container SSH Access)
 
 On each startup, `tdx-init` retrieves the SSH key from the LUKS header, and writes it to
 [`/etc/searcher_key`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L103).
 
-During container startup, OpenSSH is installed and the SSH key is copied from `etc/searcher_key` to [`/root/.ssh/authorized_keys`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/usr/bin/init-container.sh#L30) with the correct permissions.
+Ubuntu 24.04's OpenSSH cannot use `ssh-mldsa44-ed25519` keys, so the image builds OpenSSH 10.6 from source into `/opt/flashbox-ssh` (see [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build)) and mounts that directory read-only into the container, together with its `sshd_config`. This sshd is built without PAM and reads only `/opt/flashbox-ssh/etc/sshd_config`, so `/etc/ssh/sshd_config` and `/etc/ssh/sshd_config.d` inside the container have no effect. During container startup, the SSH key is copied from `/etc/searcher_key` to [`/root/.ssh/authorized_keys`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/usr/bin/init-container.sh#L30) with the correct permissions.
 
 **<u>Searcher Disk Encryption</u>**
 
@@ -213,7 +231,7 @@ On the first startup, after the searcher's SSH key is received and stored, the s
 
 **<u>Input Channel Authentication</u>**
 
-The searcher's SSH public key is also the credential for the TCP input channel on port 27018. [`input-only-proxy`](https://github.com/flashbots/input-only-proxy) reads the key from `/etc/searcher_key` and accepts only TLS client certificates carrying that exact Ed25519 key, so auditing this component is part of confirming that nobody else can push data into the container. The image builds it from source at the version pinned in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build); the service definition is in [`input-only-proxy.service`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/input-only-proxy.service). See [Input Channels](#input-channels) for how the channel is used.
+The searcher's SSH public key is also the credential for the TCP input channel on port 27018. [`input-only-proxy`](https://github.com/flashbots/input-only-proxy) reads the key from `/etc/searcher_key` and accepts only TLS client certificates carrying the ML-DSA-44 half of that exact key, so auditing this component is part of confirming that nobody else can push data into the container. The image builds it from source at the version pinned in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build); the service definition is in [`input-only-proxy.service`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/etc/systemd/system/input-only-proxy.service). See [Input Channels](#input-channels) for how the channel is used.
 
 ### 2. audit and run the local measurement software
 
@@ -273,7 +291,7 @@ cargo run --locked -- client \
 # In a second terminal, while the client proxy remains running:
 # Bind the attested host keys to known_hosts.
 # This ensures the ssh server the searcher connects to is the one running on the
-# attested machine. The attested :8745 channel and the host (dropbear) control-plane
+# attested machine. The attested :8745 channel and the host control-plane
 # key are available at boot — before you run `initialize` — so the very first SSH
 # is verified rather than trust-on-first-use. /pubkey returns whatever host keys
 # are currently available; the container (data-plane) key joins once the disk is
@@ -306,14 +324,14 @@ http://127.0.0.1:8080 \
     2026-06-22T07:07:44.356578Z DEBUG attested_tls_proxy: [proxy-client] Read incoming request from source client: Request { method: GET, uri: /pubkey, version: HTTP/1.1, headers: {"host": "127.0.0.1:8080", "user-agent": "curl/8.19.0", "accept": "*/*"}, body: Body(Empty) }
       at src/lib.rs:494
 
-    2026-06-22T07:07:44.639534Z DEBUG attested_tls_proxy: [proxy-client] Read response from proxy-server: Response { status: 200, version: HTTP/2.0, headers: {"date": "Mon, 22 Jun 2026 07:07:44 GMT", "content-length": "80", "content-type": "text/plain; charset=utf-8"}, body: Body(Streaming) }
+    2026-06-22T07:07:44.639534Z DEBUG attested_tls_proxy: [proxy-client] Read response from proxy-server: Response { status: 200, version: HTTP/2.0, headers: {"date": "Mon, 22 Jun 2026 07:07:44 GMT", "content-length": "1848", "content-type": "text/plain; charset=utf-8"}, body: Body(Streaming) }
     at src/lib.rs:498
 
     $ curl http://127.0.0.1:8080/pubkey | less
     % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
     Dload  Upload  Total   Spent   Left   Speed
-    100     80 100     80   0      0    280      0                              0
-    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHqPgQoc6yLlMsRUvEeV+6oUsvCMV1sr+b1uKTLzu4e9
+    100   1848 100   1848   0      0   6480      0                              0
+    ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVA... (1,792 more base64 characters)
     ```
   </details>
 
@@ -479,25 +497,28 @@ Disk Persistence
 ------------------------
 
 This universal, Mkosi-based version implements additional capabilities which allow searchers to persist data across restarts and version upgrades without sacrificing data privacy and integrity.
-When the image boots up, it will open an HTTP server at port 8080 and wait for the searcher's ed25519 public key. The searcher POSTs the key to that port. The body is the base64 part of the public key only, without the `ssh-ed25519` prefix and the comment:
+When the image boots up, it will open an HTTP server at port 8080 and wait for the searcher's `ssh-mldsa44-ed25519` public key. The searcher POSTs the public key file to that port. The comment at the end of the line is ignored:
 
 ```
-curl -X POST -d "$(cut -d" " -f2 ~/.ssh/id_ed25519.pub)" http://<vm-ip>:8080
+ssh-keygen -t mldsa44-ed25519
+curl --data-binary @$HOME/.ssh/id_mldsa44_ed25519.pub http://<vm-ip>:8080
 ```
+
+The server accepts only the first valid key and refuses other key types.
 
 This step is done only once, when the persistent disk has not yet been initialized.
 
-Then, using the dropbear SSH port, searchers initialize or decrypt an existing disk by running the "initialize" command. (This step is necessary on each boot.) On the first boot, this will prompt the searcher for a password via stdin. When searchers initialize a disk, it will store the previously supplied public key in plaintext inside of the LUKS header so it can be retrieved automatically on subsequent boots.
+Then, using the control-plane SSH port (22), searchers initialize or decrypt an existing disk by running the "initialize" command. (This step is necessary on each boot.) On the first boot, this will prompt the searcher for a password via stdin. When searchers initialize a disk, it will store the previously supplied public key in plaintext inside of the LUKS header so it can be retrieved automatically on subsequent boots.
 
 ```
-ssh -i /path/to/.ssh/id_ed25519 searcher@<machine IP> initialize
+ssh -i /path/to/.ssh/id_mldsa44_ed25519 searcher@<machine IP> initialize
 ```
 
 Searcher Commands and Services
 ---
 On the first login after deployment or image upgrade, remember to initialize and decrypt the persistent disk.
 ```
-ssh -i /path/to/.ssh/id_ed25519 searcher@<machine IP> initialize
+ssh -i /path/to/.ssh/id_mldsa44_ed25519 searcher@<machine IP> initialize
 ```
 
 The control plane is served on port 22, where searchers can switch modes, check status, and print logs during production mode.
@@ -583,7 +604,7 @@ Podman forwards UDP port 27017 directly into the container. The image adds no au
 
 **<u>TCP 27018 (input-only-proxy)</u>**
 
-TCP port 27018 is served on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy), a small Rust daemon pinned to `v0.0.2` in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build). It runs with:
+TCP port 27018 is served on the host by [input-only-proxy](https://github.com/flashbots/input-only-proxy), a small Rust daemon pinned in [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build). It runs with:
 
 ```bash
 input-only-proxy \
@@ -595,8 +616,9 @@ input-only-proxy \
 
 How it works:
 
-- **Authentication**: the connection is TLS 1.3 with mutual authentication. The client must present a certificate whose Ed25519 public key equals the searcher's registered SSH public key in `/etc/searcher_key`. Any other key gets a TLS `AccessDenied` alert. Since only one SSH key can ever be registered, only the searcher can use the channel.
-- **Server certificate**: self-signed, generated on first run and stored on the encrypted persistent disk as `/persistent/input-proxy.crt` and `.key`. Fetch it with the `input-cert` control-plane command and pin it in your client. The dropbear host key you fetched via the attested `/pubkey` endpoint is what makes that fetch trustworthy. The certificate is regenerated if the disk is re-initialized.
+- **Encryption**: TLS 1.3 with the hybrid post-quantum `X25519MLKEM768` key exchange only. A client that offers only classical key exchange fails the handshake.
+- **Authentication**: the connection is TLS 1.3 with mutual authentication. The client must present an ML-DSA-44 certificate whose public key equals the ML-DSA-44 half of the searcher's registered `ssh-mldsa44-ed25519` key in `/etc/searcher_key`, and sign the handshake with that key. Any other key gets a TLS `AccessDenied` alert. Since only one SSH key can ever be registered, only the searcher can use the channel.
+- **Server certificate**: self-signed ML-DSA-65, generated on first run and stored on the encrypted persistent disk as `/persistent/input-proxy.crt` and `.key`. Fetch it with the `input-cert` control-plane command and pin it in your client. The control-plane host key you fetched via the attested `/pubkey` endpoint is what makes that fetch trustworthy. The certificate is regenerated if the disk is re-initialized.
 - **Unidirectional**: bytes flow only from the client to the container. The proxy never writes back to the TCP client, and the container's network namespace drops packets from source port 27018.
 - **Timing isolation**: decrypted data is queued in an unbounded buffer before being written to the Unix socket, so how fast (or whether) the container reads it has no effect on TCP timing observable from outside.
 - **Container side**: the host directory `/persistent/input` is mounted at `/persistent/input` in the container and owned by the container's root user. The searcher's process must create and listen on `/persistent/input/input.sock`; the proxy connects to it once per inbound TLS connection and fails the connection if the socket is absent.
@@ -609,17 +631,17 @@ git clone https://github.com/flashbots/input-only-proxy.git
 cd input-only-proxy
 
 # 1. Derive a TLS client certificate from the same SSH key you registered (one time)
-./scripts/ssh_to_tls_cert.py ~/.ssh/id_ed25519 client-cert.pem
+./scripts/ssh_to_tls_cert.py ~/.ssh/id_mldsa44_ed25519 client-cert.pem
 
 # 2. Fetch and pin the server certificate over the (attested) control plane
-ssh -i ~/.ssh/id_ed25519 searcher@<machine IP> input-cert > server.crt
+ssh -i ~/.ssh/id_mldsa44_ed25519 searcher@<machine IP> input-cert > server.crt
 
 # 3. Connect, verifying the server certificate; the example client is an
 #    interactive prompt that sends each line you type into the container
 cargo run --example tls_client -- <machine IP>:27018 client-cert.pem server.crt
 ```
 
-The example client is for testing the channel end to end. For real transfers, use any TLS 1.3 client that presents `client-cert.pem` and trusts `server.crt`, and write your payload to the connection.
+The example client is for testing the channel end to end. For real transfers, use any TLS 1.3 client that supports `X25519MLKEM768` and ML-DSA certificates, presents `client-cert.pem` and trusts `server.crt`, and write your payload to the connection.
 
 ### **logrotate**
 
@@ -642,12 +664,12 @@ Developer Notes
 1. Initialize network via `systemd-networkd.service`
 2. Get searcher key from LUKS partition or wait for key on port 8080 (**name:** `wait-for-key.service`) (**after:** `network-online.target`)
 3. Setup firewall (**name:** `searcher-firewall.service`) (**after:** `network-online.target`)
-4. Start dropbear server for `initialize`, `toggle`, etc. (**name:** `dropbear.service`) (**after:** `wait-for-key.service`, `searcher-firewall.service`)
+4. Start the control-plane OpenSSH server for `initialize`, `toggle`, etc. (**name:** `ssh.service`) (**after:** `wait-for-key.service`, `searcher-firewall.service`)
 5. Open a log socket and forward text from it to the delayed log file after 300s (**name:** searcher-log-reader.service) (**after:** `/persistent` is mounted)
 6. Write new text in `bob.log` to the log socket (**name:** searcher-log-writer.service) (**after:** searcher-log-reader.service)
 7. Lighthouse (**name:** `lighthouse.service`) (**after:** `/persistent` is mounted)
-8. Start the podman container (**name:** `searcher-container.service`) (**after:** `dropbear.service`, `lighthouse.service`, `searcher-firewall.service`, `/persistent` is mounted)
-9. SSH pubkey server (**name:** `ssh-pubkey-server.service`) (**after:** `dropbear.service`) — starts at boot and no longer waits for `searcher-container.service`, so `/pubkey` serves the host (dropbear) key before disk init. The container key is generated on the guest OS by `searcher-container.service` (the container only gets a read-only mount of it, so it cannot influence what `/pubkey` serves) and is served by `/pubkey` lazily once it exists.
+8. Start the podman container (**name:** `searcher-container.service`) (**after:** `ssh.service`, `lighthouse.service`, `searcher-firewall.service`, `/persistent` is mounted)
+9. SSH pubkey server (**name:** `ssh-pubkey-server.service`) (**after:** `ssh.service`) — starts at boot and no longer waits for `searcher-container.service`, so `/pubkey` serves the host (control-plane) key before disk init. The container key is generated on the guest OS by `searcher-container.service` (the container only gets a read-only mount of it, so it cannot influence what `/pubkey` serves) and is served by `/pubkey` lazily once it exists.
 10. TDX attestation provider (`attestation-provider-server.service`) — runs as root with access to the local TDX quote interface. It accepts requests over `/run/attestation-provider/attestation.sock`, which the dedicated `attestation-provider` group can access.
 11. Attested TLS proxy (`attested-tls-proxy.service`) — runs as an unprivileged user after the SSH pubkey server and once the provider socket accepts connections. The attested `:8745` channel is available after key registration, before the searcher's first SSH.
 
@@ -656,14 +678,14 @@ The provider runs without IP networking.
 ### Testing
 
 ```shell
-ssh-keygen -t ed25519
-curl -X POST -d "$(cut -d" " -f2 /root/.ssh/id_ed25519.pub)" http://localhost:8080
+ssh-keygen -t mldsa44-ed25519
+curl --data-binary @/root/.ssh/id_mldsa44_ed25519.pub http://localhost:8080
 sleep 1
 # start here if recovering existing persistent disk (assumes searcher key is in /root/.ssh)
-ssh -4 -i /root/.ssh/id_ed25519 searcher@127.0.0.1 initialize
+ssh -4 -i /root/.ssh/id_mldsa44_ed25519 searcher@127.0.0.1 initialize
 journalctl -fu searcher-container
-ssh -4 -i /root/.ssh/id_ed25519 -p 10022 root@127.0.0.1
-ssh -4 -i /root/.ssh/id_ed25519 searcher@127.0.0.1 toggle
+ssh -4 -i /root/.ssh/id_mldsa44_ed25519 -p 10022 root@127.0.0.1
+ssh -4 -i /root/.ssh/id_mldsa44_ed25519 searcher@127.0.0.1 toggle
 ```
 
 ### Security

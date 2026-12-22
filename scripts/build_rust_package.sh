@@ -49,12 +49,16 @@ build_rust_package() {
     jq -n --arg path "/usr/bin/$package" --arg purl "$purl" '{($path): $purl}' > "$ARTIFACTDIR/owners/$package.json"
 
     # If binary is cached, skip compilation
-    if [ -n "${extra_features}" ]; then
-        local cached_binary="$BUILDDIR/${package}-${git_describe#${package}/}-${extra_features}/${package}"
-    else
-        local cached_binary="$BUILDDIR/${package}-${git_describe#${package}/}/${package}"
-    fi
-    local cached_binary="${cached_binary//,/-}"
+    local snapshot toolchain env_hash
+    snapshot=$(jq -r .Snapshot "$MKOSI_CONFIG") || return 1
+    toolchain=$(mkosi-chroot bash -ec 'cd "$1" && rustc -vV && cargo -V' _ "/build/$package") || return 1
+    env_hash=$(
+        {
+            printf '%s\0' "$snapshot" "$toolchain" "$cargo_package" "$extra_features" "$extra_rustflags" "${CARGO_PROFILE_RELEASE_PANIC:-}"
+            declare -f build_rust_package
+        } | sha256sum | cut -c1-12
+    ) || return 1
+    local cached_binary="$BUILDDIR/${package}-${git_describe#${package}/}-$env_hash/$package"
     local cached_licenses="${cached_binary%/*}/licenses.json"
     if [ -f "$cached_binary" ] && [ -f "$cached_licenses" ] && grep -aFq .dep-v0 "$cached_binary"; then
         echo "Using cached binary for $package version $version"
@@ -85,11 +89,11 @@ build_rust_package() {
     # Build inside mkosi chroot
     local ts=$( date +%s )
     mkosi-chroot bash -c "
-        unset DESTDIR
+        unset DESTDIR CARGO_PROFILE_RELEASE_PANIC
         export RUSTFLAGS='${rustflags[*]} ${extra_rustflags}' \
                CARGO_PROFILE_RELEASE_LTO='thin' \
                CARGO_PROFILE_RELEASE_CODEGEN_UNITS='1' \
-               CARGO_PROFILE_RELEASE_PANIC='abort' \
+               ${CARGO_PROFILE_RELEASE_PANIC:+CARGO_PROFILE_RELEASE_PANIC='$CARGO_PROFILE_RELEASE_PANIC'} \
                CARGO_PROFILE_RELEASE_INCREMENTAL='false' \
                CARGO_PROFILE_RELEASE_OPT_LEVEL='3' \
                CARGO_TERM_COLOR='never'
