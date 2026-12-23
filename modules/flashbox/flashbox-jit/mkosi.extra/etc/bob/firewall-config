@@ -1,0 +1,189 @@
+# This script is sourced from firewall script and contains image-specific rules
+# See also: modules/flashbox/common/mkosi.extra/usr/bin/init-firewall.sh
+#
+# flashbox-jit: jit-router runs on the host, as does lighthouse (as flashbox-l1),
+# and reth in the searcher container. Builders call the router's gRPC port in production
+# mode only. In production the box reaches only the CL p2p network and
+# BuilderNet's pamm-stream: no bundle or tx-stream endpoints, no searcher input
+# channels, no third-party egress.
+
+# Image-specific ports
+SSH_CONTROL_PORT=22
+SSH_DATA_PORT=10022
+SSH_REGISTER_PORT=8080
+ATTESTED_TLS_PROXY_PORT=8745
+JIT_ROUTER_GRPC_PORT=50051
+JIT_ROUTER_HTTP_PORT=8081
+PAMM_STREAM_PORT=8645
+
+# Well-known ports
+DNS_PORT=53
+DNS_OVER_TLS_PORT=853
+HTTP_PORT=80
+HTTPS_PORT=443
+NTP_PORT=123
+NTP_NTS_PORT=4460
+CL_P2P_PORT=9000
+EL_P2P_PORT=30303
+
+# Builders allowed to call jit-router, and BuilderNet pamm-stream feeds, per region.
+# BuilderNet addresses are the ones in flashbox-l1's firewall-config; keep both
+# in step when a node moves. OUTSIDE_* are the addresses of other builders.
+
+# US (box next to us-east)
+BUILDERNET_US="152.233.83.103,152.233.83.113"  # fb-dp-ash1-00, fb-dp-ash1-01
+STAGING_US="18.220.196.151"                     # staging
+OUTSIDE_US=""
+
+# EU (box next to eu-west)
+BUILDERNET_EU="89.222.122.9,79.127.215.129"    # fb-dp-par1-00, fb-dp-par1-01
+OUTSIDE_EU=""
+
+# Asia (box next to asia-northeast)
+BUILDERNET_AP="138.199.23.99,35.213.36.22"     # fb-dp-tyo1-00, fb-gcp-ane1-02
+OUTSIDE_AP=""
+
+# One image for all three regions, so one measurement: every box accepts every
+# region's builders and may read every region's BuilderNet feed. The router's
+# config picks the regional feed. Per-region images would narrow this, at the
+# cost of three measurements.
+# POSIX sh (sourced by init-firewall.sh): join non-empty comma lists.
+join_ips() {
+    _out=""
+    for _set in "$@"; do
+        [ -n "$_set" ] && _out="${_out:+$_out,}$_set"
+    done
+    echo "$_out"
+}
+BUILDER_ALLOWLIST=$(join_ips "$BUILDERNET_US" "$STAGING_US" "$OUTSIDE_US" "$BUILDERNET_EU" "$OUTSIDE_EU" "$BUILDERNET_AP" "$OUTSIDE_AP")
+PAMM_FEED_IPS=$(join_ips "$BUILDERNET_US" "$STAGING_US" "$BUILDERNET_EU" "$BUILDERNET_AP")
+
+# Prometheus metrics proxy
+PROMETHEUS_PROXY_IP="10.88.0.100"
+
+###########################################################################
+# (0) The router's ports on the host itself
+###########################################################################
+
+# Only root and jit-router may connect to these ports.
+iptables -I OUTPUT -o lo -p tcp \
+    -m multiport --dports $JIT_ROUTER_HTTP_PORT,$JIT_ROUTER_GRPC_PORT,$ATTESTED_TLS_PROXY_PORT \
+    -m conntrack --ctstate NEW \
+    -m owner ! --uid-owner root -m owner ! --uid-owner jit-router \
+    -m comment --comment "Router ports: only root and jit-router" \
+    -j REJECT --reject-with tcp-reset
+
+# The router never opens connections from this port.
+iptables -I OUTPUT -p tcp --sport $JIT_ROUTER_GRPC_PORT -m conntrack --ctstate NEW \
+    -m comment --comment "jit-router gRPC: replies only" -j DROP
+
+# Podman's network helper opens the container's connections as user searcher. What
+# that user sends out of the box gets only the rules of the current mode, whatever
+# ports it uses: never the "always" rules, and in production nothing, not even on
+# connections that are already open. This comes before OUTPUT's ESTABLISHED rule.
+#
+# What the kernel still sends for a closed socket has no owner, so it doesn't come
+# here. The mode switch deletes its conntrack entry instead. So every port that
+# maintenance opens for the container must be in toggle-config's
+# MAINTENANCE_ENDPOINTS.
+CHAIN_CONTAINER_OUT="CONTAINER_OUT"
+iptables -N $CHAIN_CONTAINER_OUT
+iptables -A $CHAIN_CONTAINER_OUT -j $CHAIN_MODE_SELECTOR_OUT
+iptables -A $CHAIN_CONTAINER_OUT -j DROP
+iptables -I OUTPUT ! -o lo -m owner --uid-owner searcher \
+    -m comment --comment "Container: only the mode's rules" -j $CHAIN_CONTAINER_OUT
+
+###########################################################################
+# (1) ALWAYS_IN: Inbound rules that are always applied
+###########################################################################
+
+accept_dst_port $CHAIN_ALWAYS_IN tcp $SSH_CONTROL_PORT "SSH control port"
+
+# attested-tls-proxy serves server attestation
+# Also forwards request to ssh pubkey server on localhost:5001,
+#    which serves searcher-container openssh server pubkey
+#
+# Open to everyone, and it shares the attestation provider with the router: a
+# flood of new connections must not keep the router from attesting to builders.
+# First a limit per address, so that one address can't use up the common limit.
+# Floods from many addresses are not covered: builders' connections don't use 8745.
+iptables -A "$CHAIN_ALWAYS_IN" -p tcp --dport $ATTESTED_TLS_PROXY_PORT -m conntrack --ctstate NEW \
+    -m hashlimit --hashlimit-name attested-tls --hashlimit-mode srcip \
+    --hashlimit-above 2/second --hashlimit-burst 8 \
+    --hashlimit-htable-max 65536 --hashlimit-htable-expire 10000 \
+    -m comment --comment "attested-tls-proxy, above the limit per address" -j DROP
+iptables -A "$CHAIN_ALWAYS_IN" -p tcp --dport $ATTESTED_TLS_PROXY_PORT -m conntrack --ctstate NEW \
+    -m limit --limit 8/second --limit-burst 16 \
+    -m comment --comment "attested-tls-proxy" -j ACCEPT
+iptables -A "$CHAIN_ALWAYS_IN" -p tcp --dport $ATTESTED_TLS_PROXY_PORT -m conntrack --ctstate NEW \
+    -m comment --comment "attested-tls-proxy, above the limit" -j DROP
+
+# Note: this is CL running on the host
+accept_dst_port $CHAIN_ALWAYS_IN tcp $CL_P2P_PORT "CL P2P (TCP)"
+accept_dst_port $CHAIN_ALWAYS_IN udp $CL_P2P_PORT "CL P2P (UDP)"
+
+###########################################################################
+# (2) ALWAYS_OUT: Outbound rules that are always applied
+###########################################################################
+
+# None of these are for the container, see (0) and init-container.sh.
+
+# Note: this is CL running on the host
+accept_dst_port $CHAIN_ALWAYS_OUT tcp $CL_P2P_PORT "CL P2P (TCP)"
+accept_dst_port $CHAIN_ALWAYS_OUT udp $CL_P2P_PORT "CL P2P (UDP)"
+
+# Note: this is accessible only from host
+accept_dst_port $CHAIN_ALWAYS_OUT udp $NTP_PORT "NTP"
+accept_dst_port $CHAIN_ALWAYS_OUT tcp $NTP_NTS_PORT "NTP-NTS"
+
+# pAMM quotes in. The router only subscribes; it sends no order flow here.
+# Open in both modes so the router can be checked in maintenance before toggling.
+accept_dst_ip_port $CHAIN_ALWAYS_OUT tcp $PAMM_FEED_IPS $PAMM_STREAM_PORT "BuilderNet pamm-stream"
+
+# Prometheus metrics proxy
+accept_dst_ip_port $CHAIN_ALWAYS_OUT tcp $PROMETHEUS_PROXY_IP $HTTPS_PORT "Prometheus metrics proxy"
+
+###########################################################################
+# (3) MAINTENANCE_IN: Inbound rules for Maintenance Mode
+###########################################################################
+
+accept_dst_port $CHAIN_MAINTENANCE_IN tcp $SSH_DATA_PORT "SSH data plane"
+accept_dst_port $CHAIN_MAINTENANCE_IN tcp $SSH_REGISTER_PORT "SSH register service"
+
+# reth backfills over EL p2p in maintenance only: in production the container
+# could use p2p messages as a side channel for order flow. In production reth
+# follows the head from lighthouse over the engine API.
+accept_dst_port $CHAIN_MAINTENANCE_IN tcp $EL_P2P_PORT "EL P2P (TCP)"
+accept_dst_port $CHAIN_MAINTENANCE_IN udp $EL_P2P_PORT "EL P2P (UDP)"
+
+###########################################################################
+# (4) MAINTENANCE_OUT: Outbound rules for Maintenance Mode
+###########################################################################
+
+# The container's packets skip OUTPUT's own rule for this, see (0).
+iptables -A $CHAIN_MAINTENANCE_OUT -m conntrack --ctstate ESTABLISHED,RELATED \
+    -m owner --uid-owner searcher -m comment --comment "Container: open connections" -j ACCEPT
+
+accept_dst_port $CHAIN_MAINTENANCE_OUT udp $DNS_PORT "DNS (UDP)"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $DNS_PORT "DNS (TCP)"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $DNS_OVER_TLS_PORT "DNS-over-TLS"
+
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $HTTP_PORT "HTTP"
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $HTTPS_PORT "HTTPS"
+
+accept_dst_port $CHAIN_MAINTENANCE_OUT tcp $EL_P2P_PORT "EL P2P (TCP)"
+accept_dst_port $CHAIN_MAINTENANCE_OUT udp $EL_P2P_PORT "EL P2P (UDP)"
+
+###########################################################################
+# (5) PRODUCTION_IN: Inbound rules for Production Mode
+###########################################################################
+
+# Order flow in: builders call Route / WatchRoute. Production only, so no one
+# with a shell in the container (maintenance) can see a new request.
+accept_src_ip_dst_port $CHAIN_PRODUCTION_IN tcp $BUILDER_ALLOWLIST $JIT_ROUTER_GRPC_PORT "jit-router gRPC (builders)"
+
+###########################################################################
+# (6) PRODUCTION_OUT: Outbound rules for Production Mode
+###########################################################################
+
+# None: answers go back on the builders' connections.

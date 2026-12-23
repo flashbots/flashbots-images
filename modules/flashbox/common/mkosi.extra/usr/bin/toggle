@@ -10,11 +10,22 @@ set -eu -o pipefail
 #
 # Switch Paths:
 # 1) "production" -> "stopped"
-# 2) "stopped" -> "maintenance" (two minute delay)
+# 2) "stopped" -> "maintenance" (five minute delay)
 # 3) "maintenance" -> "production"
 # 
 # Terminating NEW connections: Uses MODE_SELECTOR IN/OUT chain jumps to MAINTENANCE_IN/OUT or PRODUCTION_IN/OUT rule sets
 # Terminating ESTABLISHED/RELATED connections: Uses conntrack to kill all current connections by port
+#
+# A mode switch finishes once started: signals and a closed session don't stop it.
+# If it is killed anyway, the state file names the stricter side until the rules
+# fit the new mode, and the next toggle completes them:
+# - to production: the state is written before the rules open
+# - from production: the state is written after everything is closed
+
+# A message that nobody reads anymore must not stop the switch.
+echo() {
+    builtin echo "$@" 2>/dev/null || true
+}
 
 # We must be root to change iptable rules
 # Check if we're root, if not, fail
@@ -65,19 +76,32 @@ fi
 #     production. Needed for INBOUND production flows (e.g. a peer connecting to a
 #     service on this box): their original destination is the box itself, so the
 #     "-d <ip>" match used for PRODUCTION_ENDPOINTS never hits them.
+#   EXTRA_NS_DROP_RULES  (format: iptables matches, e.g. "-p tcp --dport 1234")
+#     DROP rules that must also be in the container's OUTPUT chain before
+#     production. The image adds them in searcher-container-after-init.
 # Under "set -u" an unset array would abort the script, so default explicitly.
 if ! declare -p PRODUCTION_PORTS >/dev/null 2>&1; then
     PRODUCTION_PORTS=()
+fi
+if ! declare -p EXTRA_NS_DROP_RULES >/dev/null 2>&1; then
+    EXTRA_NS_DROP_RULES=()
 fi
 
 ###############################################################################
 # Delay between stopping and starting maintenance
 ###############################################################################
 with_lock() {
-    (
-        flock -x 200
-        "$@"
-    ) 200>"$LOCK_FILE"
+    exec 200>"$LOCK_FILE"
+    flock -x 200
+    # Without this, bash would go on after a Ctrl-C that its child didn't see.
+    trap 'exit 130' INT
+    "$@"
+}
+
+# Called after the checks, before anything changes: until then a toggle can be
+# cancelled. The commands that it runs ignore the signals too.
+begin_switch() {
+    trap '' INT TERM HUP PIPE
 }
 
 get_state() {
@@ -88,8 +112,10 @@ get_state() {
     fi
 }
 
+# Renamed into place, so that the file always holds a whole state.
 set_state() {
-    echo "$1" > "$STATE_FILE"
+    printf '%s\n' "$1" > "$STATE_FILE.new"
+    mv -f "$STATE_FILE.new" "$STATE_FILE"
 }
 
 # SECURITY: this should only be called from disconnect_from_production()
@@ -216,14 +242,18 @@ configure_mode_rules() {
 # Container Namespace Rule Verification
 # Check that the searcher-container-netns iptables rules blocking port 9000 are active
 ###############################################################################
+# Podman may hang. It must not keep the lock (fd 200) longer than this script.
+inspect_container() { # user name format
+    timeout -k 5 10 su -s /bin/sh - "$1" -c "/usr/bin/podman inspect --format '$3' $2 2>/dev/null" 200>&- || true
+}
+
 check_searcher_namespace_rules() {
     local cont_name="searcher-container"
     local user="searcher"
-    local daemon="/usr/bin/podman"
 
     # 1) Check container status
     local status
-    status=$(su -s /bin/sh - $user -c "$daemon inspect --format '{{.State.Status}}' $cont_name 2>/dev/null" || true)
+    status=$(inspect_container "$user" "$cont_name" '{{.State.Status}}')
     if [ "$status" != "running" ]; then
         echo "ERROR: '$cont_name' container is not running; cannot verify rules."
         return 1
@@ -231,13 +261,24 @@ check_searcher_namespace_rules() {
 
     # 2) Retrieve the container PID
     local pid
-    pid=$(su -s /bin/sh - $user -c "$daemon inspect --format '{{.State.Pid}}' $cont_name 2>/dev/null" || true)
+    pid=$(inspect_container "$user" "$cont_name" '{{.State.Pid}}')
     if [ -z "$pid" ] || [ "$pid" = "0" ]; then
         echo "ERROR: Could not retrieve PID for '$cont_name'."
         return 1
     fi
 
-    # 3) Check if the DROP rules on critical ports are present in OUTPUT chain
+    # 3) Check the image's own DROP rules
+    local rule
+    local -a matches
+    for rule in "${EXTRA_NS_DROP_RULES[@]}"; do
+        read -ra matches <<< "$rule"
+        if ! nsenter --target "$pid" --net "$IPTABLES" -C OUTPUT "${matches[@]}" -j DROP 2>/dev/null; then
+            echo "WARNING: searcher-container firewall rule (DROP $rule) is NOT found."
+            return 1
+        fi
+    done
+
+    # 4) Check if the DROP rules on critical ports are present in OUTPUT chain
     #    -C (check) returns 0 if a matching rule is found, 1 otherwise
     if nsenter --target "$pid" --net $IPTABLES -C OUTPUT -p tcp --dport 9000 -j DROP 2>/dev/null \
        && nsenter --target "$pid" --net $IPTABLES -C OUTPUT -p udp --dport 9000 -j DROP 2>/dev/null \
@@ -279,9 +320,10 @@ move_to_production() {
         return 1
     fi
 
+    begin_switch
     echo "Moving to production mode..."
+    set_state "production"
     if configure_mode_rules "production" "maintenance"; then
-        set_state "production"
         echo "Successfully switched to production mode"
         return 0
     else
@@ -291,13 +333,14 @@ move_to_production() {
 }
 
 disconnect_from_production() {
-    write_timestamp
     if [ "$(get_state)" != "production" ]; then
         echo "Error: Can only disconnect from production state"
         return 1
     fi
+    begin_switch
     echo "Disconnecting from production mode..."
     if configure_mode_rules "stopped" "production"; then
+        write_timestamp  # The wait starts when everything is closed
         set_state "stopped"
         echo "Successfully disconnected from production mode"
         return 0
@@ -315,6 +358,7 @@ connect_to_maintenance() {
     if ! check_delay; then
         return 1
     fi
+    begin_switch
     echo "Connecting to maintenance mode..."
     if configure_mode_rules "maintenance" "stopped"; then
         set_state "maintenance"

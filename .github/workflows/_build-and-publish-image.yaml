@@ -45,6 +45,13 @@ jobs:
       R2_BUCKET: flashbots-public-artifacts
       R2_PUBLIC_BASE_URL: "https://builder-artifacts.flashbots.net"
     steps:
+      # The bucket is public. An image with private settings must not get there.
+      - name: Refuse to publish flashbox-jit
+        if: ${{ inputs.image-id == 'flashbox-jit' }}
+        run: |
+          echo "::error::flashbox-jit has private settings and is not published"
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
         with:

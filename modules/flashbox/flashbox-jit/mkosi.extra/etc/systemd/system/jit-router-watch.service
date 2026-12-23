@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply the operator's settings in maintenance and write the router's status
+After=jit-disk-check.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/jit-router/watch
+RuntimeDirectory=jit-router-watch
+RuntimeDirectoryMode=0700
+TimeoutStartSec=120

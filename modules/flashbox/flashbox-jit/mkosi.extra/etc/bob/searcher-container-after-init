@@ -1,0 +1,20 @@
+# This script is sourced from init-container.sh and contains image-specific stuff
+# See also: modules/flashbox/common/mkosi.extra/usr/bin/init-container.sh
+#
+# This file replaces flashbox-l1's, which maps searcher bundle endpoints.
+
+# toggle refuses production without these rules (EXTRA_NS_DROP_RULES in
+# toggle-config).
+#
+# Only the router, on the host, may read BuilderNet's pamm-stream.
+ns_iptables -A OUTPUT -p tcp --dport 8645 -j DROP
+
+# The container sends nothing from lighthouse's port: podman's network helper
+# would open the same UDP port on the host, which accepts packets there.
+ns_iptables -A OUTPUT -p udp --sport 9000 -j DROP
+ns_iptables -A OUTPUT -p tcp --sport 9000 -j DROP
+
+# The operator's own start script, for example for reth. It must be executable.
+# Only looked up inside the container, as the operator controls that directory.
+su -s /bin/sh searcher -c "podman exec -d $NAME /bin/sh -c 'if [ -e /persistent/start.sh ]; then exec /persistent/start.sh; fi'" \
+    || echo "Could not run start.sh"

@@ -1,0 +1,11 @@
+--target PID --net /usr/sbin/iptables -C OUTPUT -p tcp --dport 9000 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p udp --dport 9000 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p udp --sport 27017 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p tcp --sport 27017 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p tcp --sport 27018 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p udp --dport 123 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p tcp --dport 123 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -p tcp --dport 4460 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -d 169.254.169.254 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -d 169.254.1.2 -j DROP
+--target PID --net /usr/sbin/iptables -C OUTPUT -d 10.88.0.100 -j DROP

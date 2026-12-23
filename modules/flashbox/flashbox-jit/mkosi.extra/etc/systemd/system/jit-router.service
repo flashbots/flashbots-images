@@ -1,0 +1,48 @@
+[Unit]
+Description=jit-router
+After=jit-disk-check.service searcher-firewall.service attestation-provider-server.service delay-pipe.service
+Requires=jit-disk-check.service searcher-firewall.service
+Wants=attestation-provider-server.service
+StartLimitIntervalSec=0
+
+[Service]
+User=jit-router
+Group=jit-router
+SupplementaryGroups=attestation-provider jit-router-log
+UMask=0027
+# prepare owns /run/jit-router. No RuntimeDirectory= here: systemd would delete
+# the accepted settings whenever the router stops.
+ExecStartPre=+/usr/lib/jit-router/prepare
+EnvironmentFile=-/run/jit-router/env
+ExecStart=/run/jit-router/bin/jit-router
+# Also prepare's messages. The operator can read them 300 s later, unlike the
+# journal, which must not hold anything about orders.
+StandardOutput=append:/run/jit-router-log/bob.log
+StandardError=append:/run/jit-router-log/bob.log
+Restart=always
+RestartSec=10
+# Above the sum of prepare's own time limits on a blocked disk.
+TimeoutStartSec=300
+CPUWeight=1000
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/jit-router-log
+InaccessiblePaths=/persistent
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+LimitCORE=0
+
+[Install]
+WantedBy=minimal.target

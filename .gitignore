@@ -11,6 +11,11 @@ mkosi.packages/
 mkosi/
 NvVars
 
+# private files of flashbox-jit: the pin, the settings and the router
+
+/modules/flashbox/flashbox-jit/mkosi.extra/etc/jit-router/
+/jit-router-attested
+
 # temporary files
 
 .temp

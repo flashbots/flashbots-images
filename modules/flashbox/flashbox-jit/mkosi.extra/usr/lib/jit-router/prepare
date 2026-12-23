@@ -1,0 +1,164 @@
+#!/bin/bash
+# Decides which router binary and settings run. Runs as root before each start
+# of the router and writes RUN_DIR/{bin,env}, or neither when anything is wrong.
+#
+# The operator controls everything in UPLOADS and can edit the disk while the
+# box is off. So files are copied to memory first, and only the copy is checked
+# and used. Messages are fixed text: never content or names from the disk.
+#
+# Exit codes: 10 binary missing, 11 binary doesn't match or can't be read,
+# 12 location missing or unknown, 13 paused invalid or unreadable, 14 not in
+# maintenance and nothing accepted yet, 1 anything else. The first problem sets
+# the code.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+PERSISTENT=${PERSISTENT:-/persistent}
+ETC_DIR=${ETC_DIR:-/etc/jit-router}
+RUN_DIR=${RUN_DIR:-/run/jit-router}
+STATE_FILE=${STATE_FILE:-/etc/searcher-network.state}
+LOCK_FILE=${LOCK_FILE:-/etc/searcher-network.lock}
+KEY_FILE=${KEY_FILE:-/etc/searcher_key}
+
+STORE=$PERSISTENT/jit-router-verified
+ACCEPTED=$RUN_DIR/accepted
+MAX_BINARY=$((256 * 1024 * 1024))
+tmp=$RUN_DIR/tmp
+
+# shellcheck source-path=SCRIPTDIR source=operator-files
+. "${BASH_SOURCE[0]%/*}/operator-files"
+
+as_root=(timeout -k 1 30)
+
+take_settings() {
+    read_settings
+    ((code == 0)) || return 0
+    mkdir -p -- "$ACCEPTED"
+    printf '%s\n' "$paused" >"$tmp/paused"
+    printf '%s\n' "$location" >"$tmp/location"
+    mv -fT -- "$tmp/paused" "$ACCEPTED/paused"
+    mv -fT -- "$tmp/location" "$ACCEPTED/location"
+}
+
+# True if the file at the path has this hash; $tmp/copy then holds it. Otherwise
+# sets `problem` to the worst one seen: missing, unreadable, then mismatch.
+matches() { # sha256 path command-prefix...
+    local status=0
+    copy "$2" "$MAX_BINARY" "${@:3}" || status=$?
+    if ((status == 1)); then
+        return 1
+    elif ((status != 0)); then
+        [[ $problem == mismatch ]] || problem=unreadable
+        return 1
+    fi
+    [[ $(sha256sum <"$tmp/copy") != "$1  -" ]] || return 0
+    problem=mismatch
+    return 1
+}
+
+# The disk may hold a link at any name: mktemp never opens an existing file, and
+# the rename replaces a link. Synced, because the upload is deleted afterwards.
+# One time limit covers it all: a blocked disk must not stop a verified router.
+store() { # sha256 verified-file
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    if "${as_root[@]}" bash -c '
+        set -e
+        rm -f -- "$1"/tmp.* || true
+        new=$(mktemp -- "$1/tmp.XXXXXXXXXX")
+        cp -- "$3" "$new"
+        sync -- "$new"
+        mv -fT -- "$new" "$1/$2"
+        sync -- "$1"
+    ' store "$STORE" "$1" "$2" 2>/dev/null; then
+        return 0
+    fi
+    # shellcheck disable=SC2016
+    timeout -k 1 5 bash -c 'rm -f -- "$1"/tmp.*' store "$STORE" 2>/dev/null || true
+    return 1
+}
+
+install_file() { # sha256 name
+    local sha=$1 name=$2 problem=missing stored=1 mode=0444
+    if ! matches "$sha" "$STORE/$sha" "${as_root[@]}"; then
+        stored=0
+        if ! matches "$sha" "$UPLOADS/$sha" "${as_operator[@]}"; then
+            case $problem in
+                mismatch) fail 11 "$name doesn't match its sha256" ;;
+                unreadable) fail 11 "$name could not be read" ;;
+                *) fail 10 "$name is missing" ;;
+            esac
+            return 0
+        fi
+    fi
+    [[ $name != jit-router ]] || mode=0555
+    chmod "$mode" -- "$tmp/copy"
+    mv -fT -- "$tmp/copy" "$tmp/bin/$name"
+
+    if ((!stored)) && ! store "$sha" "$tmp/bin/$name"; then
+        say "$name could not be stored, so its upload is kept"
+        return 0
+    fi
+    # Its output too: prepare's own goes to the raw log.
+    "${as_operator[@]}" rm -f -- "$UPLOADS/$sha" >/dev/null 2>&1 \
+        || say "the upload of $name could not be removed"
+}
+
+install -d -m 0750 -o root -g jit-router -- "$RUN_DIR"
+rm -rf -- "$tmp" "${RUN_DIR:?}/bin" "$RUN_DIR/env"
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -- "$tmp" "$tmp/bin"
+
+declare -A pins=()
+while IFS= read -r line || [[ -n $line ]]; do
+    if [[ ! $line =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9_][A-Za-z0-9._-]*)$ \
+        || -n ${pins[${BASH_REMATCH[2]}]:-} ]]; then
+        say 'the pins file is invalid'
+        exit 1
+    fi
+    pins[${BASH_REMATCH[2]}]=${BASH_REMATCH[1]}
+done <"$ETC_DIR/pins"
+if [[ -z ${pins[jit-router]:-} ]]; then
+    say 'the pins file has no jit-router'
+    exit 1
+fi
+
+# The operator's settings count only in maintenance, and the mode can't change
+# while they are read. No state file means the firewall isn't up: not maintenance.
+exec 9>>"$LOCK_FILE"
+if ! flock -w 30 9; then
+    say 'the mode switch is busy'
+    exit 1
+fi
+state=$(cat -- "$STATE_FILE" 2>/dev/null) || state=
+if [[ $state == maintenance ]]; then
+    take_settings 9>&-
+elif [[ ! -f $ACCEPTED/location || ! -f $ACCEPTED/paused ]]; then
+    fail 14 'not in maintenance and no settings accepted yet'
+fi
+exec 9>&-
+
+for name in "${!pins[@]}"; do
+    install_file "${pins[$name]}" "$name"
+done
+
+((code == 0)) || exit "$code"
+
+location=$(<"$ACCEPTED/location")
+paused=$(<"$ACCEPTED/paused")
+key=$(sha256sum <"$KEY_FILE")
+{
+    # The empty lines end a file that has no newline at its end.
+    cat -- "$ETC_DIR/settings/common.env"
+    echo
+    cat -- "$ETC_DIR/settings/$location.env"
+    echo
+    printf 'JIT_BOX_LOCATION=%s\n' "$location"
+    printf 'JIT_OPERATOR_PAUSED=%s\n' "$paused"
+    printf 'JIT_OPERATOR_KEY_SHA256=%s\n' "${key%% *}"
+} >"$tmp/env"
+chown root:jit-router -- "$tmp/env"
+chmod 0640 -- "$tmp/env"
+chmod 0755 -- "$tmp/bin"
+mv -fT -- "$tmp/bin" "$RUN_DIR/bin"
+mv -fT -- "$tmp/env" "$RUN_DIR/env"

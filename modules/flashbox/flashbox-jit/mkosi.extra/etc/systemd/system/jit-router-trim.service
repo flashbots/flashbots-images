@@ -1,0 +1,8 @@
+[Unit]
+Description=Cap the memory of the router's raw log
+After=jit-disk-check.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/jit-router/trim-log
+TimeoutStartSec=60

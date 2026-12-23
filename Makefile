@@ -58,8 +58,10 @@ measure-portable: ## Export portable measurements for the built EFI file
 	@$(WRAPPER) bash -c 'attest measure portable "$$1" > build/portable_measurements.json' _ "$(FILE)"
 	echo "Portable measurements exported to build/portable_measurements.json"
 
-measure-portable-gcp: measure-portable ## Export a portable GCP-only attestation policy for the built EFI file
-	@$(WRAPPER) bash -c 'jq -e "[{attestation_type: \"gcp-tdx\", dcap_image_hashes: .dcap}]" build/portable_measurements.json > build/measurements-gcp.json'
+measure-portable-gcp: ## Export a portable GCP-only attestation policy for the built EFI file
+	@rm -f build/measurements-gcp.json
+	@$(MAKE) --no-print-directory measure-portable
+	@$(WRAPPER) scripts/portable_to_gcp_policy.sh build/portable_measurements.json build/measurements-gcp.json
 	echo "GCP attestation policy exported to build/measurements-gcp.json"
 
 measure-gcp: ## Export TDX measurements for the GCP disk image (GCP_FILE)

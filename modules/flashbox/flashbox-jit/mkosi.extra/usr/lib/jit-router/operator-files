@@ -1,0 +1,95 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Reads the files of the operator. Sourced by prepare and watch, which set
+# PERSISTENT and `tmp`, a directory in memory that only root can enter.
+
+UPLOADS=$PERSISTENT/searcher/jit-router
+MAX_SETTING=4096
+
+# Everything in UPLOADS is opened, read and deleted with the operator's rights.
+operator=(setpriv --reuid=1000 --regid=1000 --clear-groups --)
+as_operator=(timeout -k 1 30 "${operator[@]}")
+as_operator_quick=(timeout -k 1 5 "${operator[@]}") # used under the lock
+
+say() { printf '%s: %s\n' "${0##*/}" "$1" >&2; }
+
+code=0
+fail() { # code message
+    say "$2"
+    ((code != 0)) || code=$1
+}
+
+# Prints the type of a path. Returns 1 only if stat itself says that it doesn't
+# exist, and 2 for any other failure, such as a timeout or an I/O error.
+file_type() { # path command-prefix...
+    local output status=0
+    output=$("${@:2}" stat -c %F -- "$1" 2>&1) || status=$?
+    if ((status == 0)); then
+        printf '%s' "$output"
+    elif [[ $status == 1 && $output == 'stat: '*': No such file or directory' ]]; then
+        return 1
+    else
+        return 2
+    fi
+}
+
+# Copies a regular file to $tmp/copy. Returns 1 if it doesn't exist, 2 if it is
+# refused or can't be read. The type is checked by name, so it can change before dd opens it: dd
+# itself never follows a link, waits for a FIFO or reads more than the limit.
+# The pipe keeps the operator's uid from ever holding the copy open.
+copy() { # path max-bytes command-prefix...
+    local path=$1 max=$2 type status=0
+    shift 2
+    type=$(file_type "$path" "$@") || status=$?
+    if ((status == 1)); then
+        # Behind a link, the file can be missing here and exist in the container.
+        status=0
+        type=$(file_type "${path%/*}" "$@") || status=$?
+        [[ $status == 1 || $type == directory ]] || return 2
+        return 1
+    fi
+    [[ $status == 0 && $type == regular* ]] || return 2
+    rm -f -- "$tmp/copy"
+    "$@" dd if="$path" bs=1M count=$((max + 1)) \
+        iflag=nofollow,nonblock,fullblock,count_bytes status=none 2>/dev/null \
+        | cat >"$tmp/copy" || return 2
+    (($(stat -c %s -- "$tmp/copy") <= max)) || return 2
+}
+
+# Reads a file of the operator into the array `lines`. Returns like copy.
+read_lines() { # name
+    copy "$UPLOADS/$1" "$MAX_SETTING" "${as_operator_quick[@]}" || return
+    # bash can't hold a NUL and would drop it: make it an invalid character.
+    tr '\0' '?' <"$tmp/copy" >"$tmp/lines" || return 2
+    mapfile -t lines <"$tmp/lines" || return 2
+    lines=("${lines[@]%$'\r'}")
+}
+
+# Reads location and paused, with its lines joined by commas, into the variables
+# of the same names. Calls `fail` when one of them is invalid.
+read_settings() {
+    local lines=() status=0 i
+    location='' paused=''
+
+    if read_lines location; then
+        for i in "${!lines[@]}"; do
+            [[ -n ${lines[i]} ]] || continue
+            location+=${location:+ }${lines[i]}
+        done
+    fi
+    case $location in
+        staging-us | us | eu | ap) ;;
+        *) fail 12 'location is missing or unknown' ;;
+    esac
+
+    lines=()
+    read_lines paused || status=$?
+    ((status <= 1)) || fail 13 'paused is not a readable file of at most 4 KiB'
+    for i in "${!lines[@]}"; do
+        [[ -n ${lines[i]} ]] || continue
+        if [[ ! ${lines[i]} =~ ^[A-Za-z0-9_]{1,40}$ ]]; then
+            fail 13 "line $((i + 1)) of paused is invalid"
+            break
+        fi
+        paused+=${paused:+,}${lines[i]}
+    done
+}

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euxo pipefail
+
+"$SRCDIR/modules/flashbox/flashbox-jit/check-config.sh" "$BUILDROOT/etc/jit-router"
+
+# Create users and groups. lighthouse comes from flashbox-l1, which runs first.
+mkosi-chroot groupadd -r jit-router-log
+mkosi-chroot useradd -r -U -M -s /usr/sbin/nologin delay-pipe
+mkosi-chroot useradd -r -U -M -s /usr/sbin/nologin jit-router
+
+mkosi-chroot systemctl add-wants minimal.target \
+    jit-disk-check.service \
+    jit-router.service \
+    jit-router-watch.timer \
+    jit-router-trim.timer
+
+# This image has no searcher input channels, so their proxy must never start.
+# "systemctl mask" refuses here: the unit file itself is in /etc/systemd/system.
+ln -sf /dev/null "$BUILDROOT/etc/systemd/system/input-only-proxy.service"
