@@ -111,9 +111,9 @@ The box also sends coarse health metrics to Flashbots, in production too: the im
      <box address>:50051
    ```
 
-   `--allow-self-signed` is safe here because the attestation is tied to the certificate. The client needs HTTPS access to Intel and Google.
+   `--allow-self-signed` is safe here because the attestation is tied to the certificate. To check the quote, the client needs HTTPS access to `api.trustedservices.intel.com`, `certificates.trustedservices.intel.com`, `storage.googleapis.com` and `pki.goog`.
 5. Point your gRPC client at `127.0.0.1:50051`, without TLS.
-6. **Check the box before the first order.** Call `Info` and compare the router's SHA-256, the location, the paused list and the SHA-256 of the operator's key with the values that Flashbots publishes for the box. Send nothing if one differs.
+6. **Check the box before the first order.** Call `Info` and compare the router's SHA-256, the location, the paused list and the SHA-256 of the operator's key with the values that Flashbots sent you for the box. Send nothing if one differs.
 
    > **Pending.** No router release has `Info` yet. Until one does, you can't check these four values through the tunnel, or whose box it is.
 
@@ -135,7 +135,7 @@ Two things to plan for:
    curl --data-binary @operator.pub http://<box>:8080
    ```
 
-   Builders can see the SHA-256 of this key. Give Flashbots the value to publish. It covers the key's type, one space and the base64 text, without the comment and without a newline:
+   Builders can see the SHA-256 of this key. Give Flashbots the value, to send to the builders. It covers the key's type, one space and the base64 text, without the comment and without a newline:
 
    ```bash
    awk '{printf "%s %s", $1, $2}' operator.pub | sha256sum

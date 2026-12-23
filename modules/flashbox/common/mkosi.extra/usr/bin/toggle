@@ -10,7 +10,7 @@ set -eu -o pipefail
 #
 # Switch Paths:
 # 1) "production" -> "stopped"
-# 2) "stopped" -> "maintenance" (two minute delay)
+# 2) "stopped" -> "maintenance" (five minute delay)
 # 3) "maintenance" -> "production"
 # 
 # Terminating NEW connections: Uses MODE_SELECTOR IN/OUT chain jumps to MAINTENANCE_IN/OUT or PRODUCTION_IN/OUT rule sets
