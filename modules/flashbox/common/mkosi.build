@@ -59,14 +59,16 @@ make_git_package \
     "sshd-auth:/opt/flashbox-ssh/libexec/sshd-auth" \
     "sftp-server:/opt/flashbox-ssh/libexec/sftp-server"
 
-# The proxy package also includes the attestation provider server.
-# The devops Flashbox integration workflow reads this VERSION assignment.
-VERSION="v2.10.0"
-expected_sha256='54fb79a7c8055dd0f0edd43340a84d1ab4ba749148d9de442a83a80ae0c422bb'
-attested_tls_deb="$PACKAGEDIR/attested-tls-proxy.deb"
-curl -sSfL "https://github.com/flashbots/attested-tls-proxy/releases/download/${VERSION}/attested-tls-proxy_1.${VERSION}_amd64.deb" \
-    -o "$attested_tls_deb"
-printf '%s  %s\n' "$expected_sha256" "$attested_tls_deb" | sha256sum --check
+# TODO: return to the release package once a release supports SEV-SNP. The
+# devops Flashbox integration workflow reads its VERSION assignment here.
+build_rust_package \
+    "attested-tls-proxy" \
+    "5c54bfb3b4f7ffc2a6c9fe11c18d3155acc5566c" \
+    "https://github.com/flashbots/attested-tls-proxy"
+build_rust_package \
+    "attestation-provider-server" \
+    "3ef22114b7dcb5f0539597ed81f5d04df71e26e1" \
+    "https://github.com/flashbots/attested-tls"
 
 # Build input-only-proxy
 build_rust_package \
