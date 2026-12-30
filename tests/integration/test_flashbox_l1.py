@@ -11,10 +11,12 @@ attested-tls-proxy sit behind ssh.service):
 
 So the order here is load-bearing: attestation is only reachable AFTER
 the key push, and a failure cascades into the tests below it by design.
+The last test reboots the VM and unlocks the same disk again.
 """
 
 import json
 import os
+import secrets
 import subprocess
 import time
 
@@ -390,3 +392,65 @@ def test_reth_syncing(containersh):
     assert isinstance(last_response.get("result"), dict), \
         f"Reth did not report active syncing: {last_response}"
     print(f"Reth sync status: {json.dumps(last_response['result'], sort_keys=True)}")
+
+
+# Keep this test last: it reboots the VM, which stops everything started above.
+@pytest.mark.dependency(depends=["container_ssh"])
+def test_disk_lock_and_unlock(vm_ip, tmp_path, known_hosts_file, searchersh,
+                              containersh, disk_passphrase):
+    """A reboot locks the disk, and only the right passphrase unlocks it.
+
+    test_initialize_disk covers formatting a new disk. This covers the other
+    path in tdx-init: read the searcher key from the LUKS header, check the
+    header MAC, then open, resize, fsck and mount the existing disk.
+    """
+    marker = secrets.token_hex(16)
+    result = containersh(f"echo {marker} > /persistent/unlock-test && sync")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    reboot = searchersh("reboot")
+    assert "Rebooting system" in reboot.stdout, reboot.stdout + reboot.stderr
+
+    # ssh exits with 255 when it can't connect, and also when the host key has
+    # changed. Every boot makes a new host key, so a fast reboot isn't missed.
+    deadline = time.monotonic() + 300
+    while searchersh("status").returncode != 255:
+        assert time.monotonic() < deadline, "VM did not go down after reboot"
+        time.sleep(2)
+
+    # No key is pushed this time. 8745 comes up only after tdx-init has read
+    # the key from the LUKS header.
+    assert wait_for_port(vm_ip, ATTESTATION_PORT, timeout=600, interval=5), \
+        "VM did not come back with the key from the LUKS header"
+    known_hosts_file.write_text("".join(
+        f"{vm_ip} {key}\n" for key in fetch_attested_host_keys(vm_ip, tmp_path)
+    ))
+
+    def assert_locked():
+        status = searchersh("status")
+        assert "not initialized" in (status.stdout + status.stderr).lower(), \
+            f"disk is not locked: {status.stdout + status.stderr}"
+
+    assert_locked()
+    wrong = searchersh("initialize", timeout=300,
+                       input_text=f"wrong-{disk_passphrase}\n")
+    assert wrong.returncode != 0, "a wrong passphrase unlocked the disk"
+    assert_locked()
+
+    unlock = searchersh("initialize", timeout=300,
+                        input_text=disk_passphrase + "\n")
+    assert unlock.returncode == 0, unlock.stdout + unlock.stderr
+
+    # The container also gets a new host key on every boot.
+    assert wait_for_port(vm_ip, DATA_SSH_PORT, timeout=120, interval=5,
+                         banner_prefix=b"SSH-2.0-"), \
+        "searcher container did not start after unlocking the disk"
+    with known_hosts_file.open("a") as known_hosts:
+        known_hosts.writelines(
+            f"[{vm_ip}]:{DATA_SSH_PORT} {key}\n"
+            for key in fetch_attested_host_keys(vm_ip, tmp_path)
+        )
+
+    result = containersh("cat /persistent/unlock-test")
+    assert result.stdout.strip() == marker, \
+        f"data is missing after unlock: {result.stdout + result.stderr}"
