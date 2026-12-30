@@ -4,7 +4,9 @@ set -euo pipefail
 . /usr/lib/flashbox/platform.sh
 
 attestation_type=dcap-tdx
-if is_gcp; then
+if [ -e /dev/sev-guest ]; then
+    attestation_type=sev-snp
+elif is_gcp; then
     attestation_type=gcp-tdx
 fi
 
