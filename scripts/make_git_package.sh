@@ -34,13 +34,18 @@ make_git_package() {
     set -x
 
     # Get the git reference
-    local git_describe=$( git -C "$build_dir" describe --always --long --tags )
+    local git_describe
+    git_describe=$( git -C "$build_dir" describe --always --long --tags )
     printf "${git_describe#$package/}" > "$BUILDDIR/$package.git"
 
     mkdir -p "${ARTIFACTDIR:?}/sbom"
     local repository=${source_url#*://*/}
-    local vcs_url=$(printf 'git+%s@%s' "$source_url" "$(git -C "$build_dir" rev-parse HEAD)" | jq -sRr @uri)
-    local purl=$(printf 'pkg:generic/%s/%s@%s' "${repository%/*}" "$package" "$version")
+    local commit
+    commit=$( git -C "$build_dir" rev-parse HEAD )
+    local vcs_url
+    vcs_url=$(printf 'git+%s@%s' "$source_url" "$commit" | jq -sRr @uri)
+    local purl
+    purl=$(printf 'pkg:generic/%s/%s@%s' "${repository%/*}" "$package" "$version")
     printf '%s?arch=%s&vcs_url=%s\n' "$purl" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" \
         > "$ARTIFACTDIR/sbom/$package.sbom"
 
@@ -50,14 +55,16 @@ make_git_package() {
     # dual-licensed repository (LICENSE-MIT, LICENSE-APACHE) they mean OR; and a
     # GPL text can't tell -only from -or-later, which the source headers state
     #
-    local license=$(
+    local license
+    license=$(
         find "$build_dir" -maxdepth 1 -xtype f \( -iname 'licen[cs]e*' -o -iname 'copying*' \) | sort |
             askalono --format json identify --batch |
             jq -rs '[.[].result.license.name // empty] | unique | join(" AND ")'
     )
     [ -n "$license" ] || echo "No license found for $package in $source_url at $version" >&2
 
-    local env_hash=$(
+    local env_hash
+    env_hash=$(
         {
             # We hash the build_cmd into the cache dir to catch
             # RUSTFLAGS / GOFLAGS / cargo profile / command shape changes.
@@ -90,10 +97,13 @@ make_git_package() {
     fi
 
     # Build from source
-    local ts=$( date +%s )
+    local ts
+    ts=$( date +%s )
     mkosi-chroot bash -c "unset DESTDIR && cd '/build/$package' && $build_cmd"
-    local seconds=$(( $( date +%s ) - ts ))
-    local duration=$( printf "%dm%ds" $(( seconds / 60 )) $(( seconds % 60 )) )
+    local seconds
+    seconds=$(( $( date +%s ) - ts ))
+    local duration
+    duration=$( printf "%dm%ds" $(( seconds / 60 )) $(( seconds % 60 )) )
 
     # Copy artifacts to image and cache
     for artifact_map in "${@:5}"; do
