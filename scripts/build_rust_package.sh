@@ -36,13 +36,18 @@ build_rust_package() {
     set -x
 
     # Get the git reference
-    local git_describe=$( git -C "$build_dir" describe --always --long --tags )
+    local git_describe
+    git_describe=$( git -C "$build_dir" describe --always --long --tags )
     printf "${git_describe#$package/}" > "$BUILDDIR/$package.git"
 
     mkdir -p "${ARTIFACTDIR:?}/sbom" "$ARTIFACTDIR/licenses" "$ARTIFACTDIR/owners"
     local repository=${source_url#*://*/}
-    local vcs_url=$(printf 'git+%s@%s' "$source_url" "$(git -C "$build_dir" rev-parse HEAD)" | jq -sRr @uri)
-    local purl=$(printf 'pkg:generic/%s/%s@%s' "${repository%/*}" "$package" "$version")
+    local commit
+    commit=$( git -C "$build_dir" rev-parse HEAD )
+    local vcs_url
+    vcs_url=$(printf 'git+%s@%s' "$source_url" "$commit" | jq -sRr @uri)
+    local purl
+    purl=$(printf 'pkg:generic/%s/%s@%s' "${repository%/*}" "$package" "$version")
     printf '%s?arch=%s&vcs_url=%s\n' "$purl" "$DISTRIBUTION_ARCHITECTURE" "$vcs_url" \
         > "$ARTIFACTDIR/sbom/$package.sbom"
     # the binary's package, for the SBOM (95-prepare-sbom.sh)
@@ -81,13 +86,15 @@ build_rust_package() {
     )
 
     # add extra flags from .cargo/config.toml
-    if [[ -f $build_dir/.cargo/config.toml ]] && local cargoflags=$( mkosi-chroot dasel -f /build/$package/.cargo/config.toml -r toml 'build.rustflags' --pretty=false -w json ); then
-        local cargoflags=$( echo $cargoflags | jq -r '. | join(" ")' )
+    local cargoflags
+    if [[ -f $build_dir/.cargo/config.toml ]] && cargoflags=$( mkosi-chroot dasel -f /build/$package/.cargo/config.toml -r toml 'build.rustflags' --pretty=false -w json ); then
+        cargoflags=$( echo "$cargoflags" | jq -r '. | join(" ")' )
         local rustflags+=( "$cargoflags" )
     fi
 
     # Build inside mkosi chroot
-    local ts=$( date +%s )
+    local ts
+    ts=$( date +%s )
     mkosi-chroot bash -c "
         unset DESTDIR CARGO_PROFILE_RELEASE_PANIC
         export RUSTFLAGS='${rustflags[*]} ${extra_rustflags}' \
@@ -102,8 +109,10 @@ build_rust_package() {
         cargo metadata --frozen --format-version 1 > /build/$package/cargo-metadata.json &&
         cargo auditable build --release --frozen ${extra_features:+--features $extra_features} --package $cargo_package
     "
-    local seconds=$(( $( date +%s ) - ts ))
-    local duration=$( printf "%dm%ds" $(( seconds / 60 )) $(( seconds % 60 )) )
+    local seconds
+    seconds=$(( $( date +%s ) - ts ))
+    local duration
+    duration=$( printf "%dm%ds" $(( seconds / 60 )) $(( seconds % 60 )) )
 
     # Cache and install the built binary
     mkdir -p "$( dirname $cached_binary )"
