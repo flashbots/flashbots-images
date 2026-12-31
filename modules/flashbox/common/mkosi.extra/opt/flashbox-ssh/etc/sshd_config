@@ -1,4 +1,4 @@
-# Searcher container sshd (port 10022): the image's OpenSSH 10.6 build,
+# Searcher container sshd (port 10022): the image's OpenSSH 10.7 build,
 # bind-mounted read-only into the container with this file.
 HostKey /etc/searcher/ssh_hostkey/host_key
 
@@ -6,10 +6,16 @@ HostKey /etc/searcher/ssh_hostkey/host_key
 KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
 HostKeyAlgorithms ssh-mldsa44-ed25519
 PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
+# The only authenticated cipher in a build without OpenSSL (no AES-GCM).
+Ciphers chacha20-poly1305@openssh.com
 
 PermitRootLogin prohibit-password
 PasswordAuthentication no
 KbdInteractiveAuthentication no
+
+# One address can't use up the slots for connections that haven't logged in yet.
+MaxStartups 30:30:100
+PerSourceMaxStartups 10
 
 # As in Ubuntu's openssh-server defaults, which the container used before.
 PrintMotd no

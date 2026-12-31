@@ -12,11 +12,11 @@ chmod 755 "$DESTDIR/usr/bin/searchersh"
 # Compile cryptsetup
 make_git_package \
     "cryptsetup" \
-    "v2.8.8" \
+    "v2.8.9" \
     "https://gitlab.com/cryptsetup/cryptsetup" \
     './autogen.sh && ./configure --with-crypto_backend=kernel --disable-veritysetup --disable-integritysetup --disable-asciidoc && make -j$(nproc)' \
     ".libs/cryptsetup:/usr/sbin/cryptsetup" \
-    ".libs/libcryptsetup.so.12.11.0:/usr/lib/x86_64-linux-gnu/libcryptsetup.so.12"
+    ".libs/libcryptsetup.so.12.12.0:/usr/lib/x86_64-linux-gnu/libcryptsetup.so.12"
 
 # Build delay-pipe
 build_rust_package \
@@ -46,12 +46,10 @@ make_git_package \
 # init-container.sh bind-mounts /opt/flashbox-ssh read-only (binaries plus the
 # etc/sshd_config shipped in mkosi.extra). Built without OpenSSL, zlib and PAM:
 # ML-KEM, ML-DSA and Ed25519 are built in, and the binaries need only libc
-# (GLIBC_2.38) and libcrypt. The commit is V_10_6_P2 plus the stable-branch fix
-# "include stdlib.h for free/freezero", without which 10.6p2 fails to compile
-# with --without-openssl on GCC 14.
+# (GLIBC_2.38) and libcrypt.
 make_git_package \
     "openssh-portable" \
-    "b5f711c496af8475c4f89e4cb92b4ea912761596" \
+    "V_10_7_P2" \
     "https://github.com/openssh/openssh-portable" \
     'autoreconf -fi && ./configure --prefix=/opt/flashbox-ssh --with-privsep-path=/run/sshd --without-openssl --without-zlib --without-pam --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx && make -j$(nproc) sshd sshd-session sshd-auth sftp-server' \
     "sshd:/opt/flashbox-ssh/sbin/sshd" \

@@ -68,7 +68,7 @@ SSH and the input channel also authenticate with post-quantum signatures: the se
 | Port  | Service | Key exchange | Keys |
 |-------|---------|--------------|------|
 | 22    | Control-plane OpenSSH | `mlkem768x25519-sha256`, `sntrup761x25519-sha512` | `ssh-mldsa44-ed25519` |
-| 10022 | Container OpenSSH 10.6 (built by the image, mounted into Ubuntu 24.04) | `mlkem768x25519-sha256`, `sntrup761x25519-sha512` | `ssh-mldsa44-ed25519` |
+| 10022 | Container OpenSSH 10.7 (built by the image, mounted into Ubuntu 24.04) | `mlkem768x25519-sha256`, `sntrup761x25519-sha512` | `ssh-mldsa44-ed25519` |
 | 8745  | attested-tls-proxy | TLS 1.3, `X25519MLKEM768` | TDX quote (ECDSA P-256) |
 | 27018 | input-only-proxy | TLS 1.3, `X25519MLKEM768` | ML-DSA-44 client, ML-DSA-65 server certificate |
 
@@ -219,7 +219,7 @@ Note: The image restricts the server in [`10-flashbox.conf`](https://github.com/
 On each startup, `tdx-init` retrieves the SSH key from the LUKS header, and writes it to
 [`/etc/searcher_key`](https://github.com/flashbots/tdx-init/blob/c357e1b5d9bc386c3446e87bddb6dd53ac01ea97/keys.go#L103).
 
-Ubuntu 24.04's OpenSSH cannot use `ssh-mldsa44-ed25519` keys, so the image builds OpenSSH 10.6 from source into `/opt/flashbox-ssh` (see [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build)) and mounts that directory read-only into the container, together with its `sshd_config`. This sshd is built without PAM and reads only `/opt/flashbox-ssh/etc/sshd_config`, so `/etc/ssh/sshd_config` and `/etc/ssh/sshd_config.d` inside the container have no effect. During container startup, the SSH key is copied from `/etc/searcher_key` to [`/root/.ssh/authorized_keys`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/usr/bin/init-container.sh#L30) with the correct permissions.
+Ubuntu 24.04's OpenSSH cannot use `ssh-mldsa44-ed25519` keys, so the image builds OpenSSH 10.7 from source into `/opt/flashbox-ssh` (see [`mkosi.build`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.build)) and mounts that directory read-only into the container, together with its `sshd_config`. This sshd is built without PAM and reads only `/opt/flashbox-ssh/etc/sshd_config`, so `/etc/ssh/sshd_config` and `/etc/ssh/sshd_config.d` inside the container have no effect. During container startup, the SSH key is copied from `/etc/searcher_key` to [`/root/.ssh/authorized_keys`](https://github.com/flashbots/flashbots-images/blob/main/modules/flashbox/common/mkosi.extra/usr/bin/init-container.sh#L30) with the correct permissions.
 
 **<u>Searcher Disk Encryption</u>**
 
