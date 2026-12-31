@@ -23,10 +23,11 @@
       };
 
       attest-src = pkgs.fetchFromGitHub {
-        owner = "Easy-TEE";
+        # TODO: return to Easy-TEE once SEV-SNP support is merged there
+        owner = "MoeMahhouk";
         repo = "attest";
-        rev = "c17eca07bfd55539805dda2bb1add4cf0b32df12";
-        hash = "sha256-sLJg4vf29HZF5ZHfmwPmbCmOXDHsJnsaz8dhfIfmvLE=";
+        rev = "0b15fa7e551a46074b51af87500185b617385688";
+        hash = "sha256-oSyif6dY5QteDXGlqOJmR/gy4oDgOPJKtzTXuESgDKQ=";
       };
       attest = pkgs.rustPlatform.buildRustPackage {
         pname = "attest";
@@ -35,7 +36,6 @@
         cargoLock = {
           lockFile = "${attest-src}/Cargo.lock";
           outputHashes = {
-            "dcap-qvl-0.3.12" = "sha256-rLTp5wIhXRAcBtJb7lfd1TAg7yPRnwa0cBa1YT4LwKU=";
             "cc-eventlog-0.5.8" = "sha256-KEauakj53LrhKTc0yYp5SM8ec0cFNm4YVuHCJYiPQjw=";
           };
         };

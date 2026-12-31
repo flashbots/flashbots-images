@@ -1,6 +1,8 @@
 [Unit]
 Description=Attested TLS Proxy Server
-ConditionPathExists=/dev/tdx_guest
+# TDX or SEV-SNP
+ConditionPathExists=|/dev/tdx_guest
+ConditionPathExists=|/dev/sev-guest
 After=ssh-pubkey-server.service attestation-provider-server.service
 Requires=ssh-pubkey-server.service
 Wants=attestation-provider-server.service

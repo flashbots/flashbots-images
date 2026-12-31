@@ -1,6 +1,8 @@
 [Unit]
-Description=Flashbox TDX Attestation Provider
-ConditionPathExists=/dev/tdx_guest
+Description=Flashbox Attestation Provider
+# TDX or SEV-SNP
+ConditionPathExists=|/dev/tdx_guest
+ConditionPathExists=|/dev/sev-guest
 
 [Service]
 Type=exec
@@ -11,7 +13,7 @@ NoNewPrivileges=yes
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 ProtectSystem=strict
-# TDX quote generation needs to create reports in configfs.
+# Quote generation needs to create reports in configfs.
 ReadWritePaths=/sys/kernel/config/tsm
 RuntimeDirectory=attestation-provider
 RuntimeDirectoryMode=2750

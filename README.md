@@ -112,6 +112,30 @@ sudo usermod -aG kvm $USER
     # ... rest of options same as above
   ```
 
+**With SEV-SNP confidential computing** (experimental, requires an SEV-SNP host with Linux 6.18 and QEMU 11.2 or newer):
+  ```bash
+  qemu-system-x86_64 \
+    -accel kvm \
+    -machine type=q35,kernel_irqchip=split,confidential-guest-support=sev0,memory-backend=ram0 \
+    -object memory-backend-memfd,id=ram0,size=16384M,share=true \
+    -object sev-snp-guest,id=sev0,cbitpos=51,reduced-phys-bits=1,policy=0x30000,kernel-hashes=on,secure-tsc=on \
+    -cpu EPYC-Turin-v1 \
+    -smp 8 \
+    -m 16384M \
+    -nographic \
+    -bios OVMF.amdsev.fd \
+    -kernel build/latest.efi \
+    # ... rest of options same as above
+  ```
+
+  The firmware must be an OVMF build of `OvmfPkg/AmdSev/AmdSevX64.dsc`. `kernel-hashes=on` puts the hash of the image into the launch measurement, and a missing or different image then stops the boot. The CPU model and the number of vCPUs are part of the measurement too. Calculate the expected value with:
+
+  ```bash
+  attest measure snp build/latest.efi --firmware OVMF.amdsev.fd --cpu EPYC-Turin --vcpus 8 --secure-tsc
+  ```
+
+  `attested-tls-proxy` accepts the output of this command as `--measurements-file`.
+
 > [!NOTE]
 >
 > Depending on your Linux distro, these commands may require changing the
