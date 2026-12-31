@@ -75,7 +75,7 @@ SSH and the input channel also authenticate with post-quantum signatures: the se
 Client requirements:
 - SSH: OpenSSH 10.6 or newer. Older clients cannot use `ssh-mldsa44-ed25519` keys. Create the key with `ssh-keygen -t mldsa44-ed25519`.
 - Input channel (27018): a TLS 1.3 client with `X25519MLKEM768` and ML-DSA certificates, for example OpenSSL 3.5 or newer, or the example client in the input-only-proxy repository. Creating the client certificate with `ssh_to_tls_cert.py` needs the Python `cryptography` package 49.0.0 or newer.
-- Attestation (8745): an [attested-tls-proxy](https://github.com/flashbots/attested-tls-proxy) client v2.0.0 or newer, which offers `X25519MLKEM768`.
+- Attestation (8745): an [attested-tls-proxy](https://github.com/flashbots/attested-tls-proxy) client v2.10.0 or newer, the first release that offers `X25519MLKEM768`.
 
 Moving from an image with Ed25519 keys: the new image refuses the Ed25519 key stored in an existing disk's LUKS header, so it needs a fresh disk. Before the upgrade, back up what you need from `/persistent`. After it, register a new `ssh-mldsa44-ed25519` key on port 8080, run `initialize` with a new passphrase, create a new input-channel client certificate from the new key, and fetch the new server certificate with `input-cert`.
 
